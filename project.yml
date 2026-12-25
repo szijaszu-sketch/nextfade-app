@@ -1,0 +1,51 @@
+# Xcode-projekt leírása; a projektfájlt ebből az XcodeGen készíti: `xcodegen`
+name: NextFade
+options:
+  bundleIdPrefix: hu.nextfade
+  deploymentTarget: { iOS: "18.0" }
+  developmentLanguage: hu
+settings:
+  base:
+    SWIFT_VERSION: "5"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  NextFade:
+    type: application
+    platform: iOS
+    sources: [Core, App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: hu.nextfade.admin
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Next Fade
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [hu]
+        UILaunchScreen: { UIColorName: Launch }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIAppFonts: [Oswald-SemiBold.ttf, SpaceGrotesk-Regular.ttf, SpaceGrotesk-Bold.ttf]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [hu.nextfade.admin.refresh]
+  CoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/CoreTests]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    dependencies: [{ target: NextFade }]
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    dependencies: [{ target: NextFade }]
+schemes:
+  NextFade:
+    build: { targets: { NextFade: all, CoreTests: [test], UITests: [test] } }
+    test: { config: Debug, targets: [CoreTests, UITests] }
+    archive: { config: Release }

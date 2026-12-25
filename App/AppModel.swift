@@ -1,0 +1,245 @@
+import SwiftUI
+import Observation
+
+struct Prefs: Codable, Equatable {
+    enum Look: String, Codable, CaseIterable {
+        case dark, light, auto
+        var label: String { self == .dark ? "Sötét" : self == .light ? "Világos" : "Automatikus" }
+        var scheme: ColorScheme? { self == .dark ? .dark : self == .light ? .light : nil }
+    }
+    var me: String?              // borbély azonosítója, vagy „both"
+    var filter = "all"
+    var theme = Look.dark
+    var zoom = 1
+    var showCancelled = false
+    var notify = false
+
+    /// Egy negyedóra magassága.
+    var quarter: CGFloat { [16, 21, 27][min(2, max(0, zoom))] }
+
+    static func load() -> Prefs {
+        guard let d = UserDefaults.standard.data(forKey: "prefs"), let p = try? JSONDecoder().decode(Prefs.self, from: d) else { return Prefs() }
+        return p
+    }
+    func save() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: "prefs") } }
+}
+
+/// A letöltött adatok helyi másolata, hogy net nélkül is látszódjon a mai nap.
+/// Zárolt telefonnál a rendszer titkosítva tartja, kilépéskor törlődik.
+enum Cache {
+    private static var dir: URL {
+        let u = URL.applicationSupportDirectory.appending(path: "cache")
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+    static func write(_ d: Data, _ name: String) { try? d.write(to: dir.appending(path: name), options: [.atomic, .completeFileProtection]) }
+    static func read(_ name: String) -> Data? { try? Data(contentsOf: dir.appending(path: name)) }
+    static func clear() { try? FileManager.default.removeItem(at: dir) }
+}
+
+@MainActor @Observable
+final class AppModel {
+    enum Phase: Equatable { case starting, login, ready, failed(String) }
+    enum Tab: Hashable { case calendar, search, feed, settings }
+
+    private(set) var phase = Phase.starting
+    var tab = Tab.calendar
+    var day = Day.today
+    var book: ScheduleBook?
+    var online = true
+    var feed: [FeedEvent] = []
+    var seenAt = UserDefaults.standard.string(forKey: "seenAt") ?? ""
+    var toast: Toast?
+    var askWho = false
+    var prefs = Prefs.load() { didSet { if prefs != oldValue { prefs.save() } } }
+
+    let api: API
+    private var version = 0
+    private var loading: [String: Task<Void, Error>] = [:]
+
+    init(api: API) { self.api = api }
+
+    static func makeAPI() -> API {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { return DemoServer.api() }
+        #endif
+        return API()
+    }
+
+    var config: Config? { book?.config }
+    var barbers: [Barber] { config?.barbers ?? [] }
+    var shown: [String] { prefs.filter == "all" ? barbers.map(\.id) : [prefs.filter] }
+    var unseen: Int { seenAt.isEmpty ? 0 : feed.filter { $0.at > seenAt }.count }
+
+    // MARK: Indulás, belépés
+
+    func start() async {
+        if phase != .ready { phase = .starting }
+        if let d = Cache.read("config"), let c: Config = try? API.decode(d) {
+            book = ScheduleBook(config: c)
+            if let m = Cache.read("month"), let p: MonthPayload = try? API.decode(m), let any = p.bookings.first { book?.months[any.day.month] = MonthData(p) }
+        }
+        do {
+            guard try await api.resume() else { signedOut(); return }
+            try await open()
+        } catch let e as APIError where e.isOffline && book != nil && UserDefaults.standard.bool(forKey: "signedIn") {
+            online = false; phase = .ready
+        } catch let e as APIError where e.needsLogin { signedOut()
+        } catch is CancellationError {
+        } catch { phase = .failed(error.localizedDescription) }
+    }
+
+    private func open() async throws {
+        let d = try await api.configData()
+        let c: Config = try API.decode(d)
+        Cache.write(d, "config")
+        if book == nil { book = ScheduleBook(config: c) } else { book?.config = c }
+        if prefs.filter != "all", c.barber(prefs.filter) == nil { prefs.filter = "all" }
+        UserDefaults.standard.set(true, forKey: "signedIn")
+        online = true; phase = .ready
+        if prefs.me == nil { askWho = true }
+        try? await ensure(day)
+        await loadFeed()
+    }
+
+    func login(_ user: String, _ password: String) async throws {
+        try await api.login(user: user, password: password, device: "\(UIDevice.current.model) · Next Fade app")
+        try await open()
+    }
+
+    func logout() async {
+        do { try await api.logout() } catch { toast = Toast(text: error.localizedDescription); return }
+        signedOut()
+    }
+
+    private func signedOut() {
+        Cache.clear(); Watcher.cancel()
+        UserDefaults.standard.removeObject(forKey: "signedIn")
+        UserDefaults.standard.removeObject(forKey: "seenAt")
+        book = nil; feed = []; version = 0; seenAt = ""; tab = .calendar; day = .today
+        phase = .login
+    }
+
+    /// Bármelyik kérés hibája itt fut át: lejárt belépésnél a belépő jön, net nélkül a jelzés.
+    func note(_ error: Error) {
+        guard let e = error as? APIError else { return }
+        if e.needsLogin { signedOut() } else if e.isOffline { online = false }
+    }
+    func say(_ text: String, undo: (() -> Void)? = nil) {
+        toast = Toast(text: text, actionLabel: undo == nil ? nil : "Visszavonás", action: undo)
+    }
+    /// Művelet futtatása; hiba esetén üzenet. Igaz, ha sikerült.
+    @discardableResult
+    func attempt(_ work: () async throws -> Void) async -> Bool {
+        do { try await work(); online = true; return true }
+        catch is CancellationError { return false }
+        catch { note(error); say(error.localizedDescription); return false }
+    }
+
+    // MARK: Adatok
+
+    private func loadMonth(_ m: String) async throws {
+        if let t = loading[m] { return try await t.value }
+        let t = Task { @MainActor in
+            defer { loading[m] = nil }
+            let d = try await api.monthData(m)
+            let p: MonthPayload = try API.decode(d)
+            book?.months[m] = MonthData(p)
+            version = max(version, p.version)
+            online = true
+            if m == Day.today.month { Cache.write(d, "month") }
+        }
+        loading[m] = t
+        try await t.value
+    }
+
+    /// A nap és a szomszédai hónapjai; ami hiányzik vagy elavult, letölti.
+    func ensure(_ d: Day) async throws {
+        let need = Set([d.adding(-1).month, d.month, d.adding(1).month]).filter { (book?.months[$0]?.version ?? -1) < version || book?.months[$0] == nil }
+        do { for m in need.sorted(by: { a, _ in a == d.month }) { try await loadMonth(m) } }
+        catch { note(error); throw error }
+    }
+    func ensure(month: String) async {
+        guard book?.months[month] == nil || book!.months[month]!.version < version else { return }
+        do { try await loadMonth(month) } catch { note(error) }
+    }
+
+    func resync() async {
+        do { version = max(version, try await api.version()); online = true; try await ensure(day) } catch { note(error) }
+    }
+    func reload() async { await resync(); await loadFeed() }
+
+    /// Amíg az app látszik, 20 másodpercenként megnézi, változott-e valami.
+    func keepFresh() async {
+        while !Task.isCancelled {
+            if phase == .ready { await reloadIfChanged() }
+            try? await Task.sleep(for: .seconds(20))
+        }
+    }
+    private func reloadIfChanged() async {
+        do {
+            let v = try await api.version()
+            let back = !online
+            online = true
+            if v != version || back { version = v; try await ensure(day); await loadFeed() }
+        } catch { note(error) }
+    }
+
+    func loadFeed() async {
+        guard let f = try? await api.feed() else { return }
+        feed = f
+        if seenAt.isEmpty { markSeen() }
+        Watcher.remember(f)
+    }
+    func markSeen() {
+        seenAt = feed.first?.at ?? ISO8601DateFormatter().string(from: Date())
+        UserDefaults.standard.set(seenAt, forKey: "seenAt")
+    }
+
+    // MARK: Műveletek
+
+    func show(_ d: Day) { day = d; tab = .calendar }
+
+    @discardableResult
+    func save(_ id: String, _ patch: [String: Any]) async throws -> Booking {
+        do {
+            let b = try await api.update(id, patch)
+            book?.put(b)
+            Task { await resync() }
+            return b
+        } catch { note(error); throw error }
+    }
+    func create(_ body: [String: Any]) async throws {
+        do { book?.put(try await api.create(body)); Task { await resync() } } catch { note(error); throw error }
+    }
+    func delete(_ b: Booking) async throws {
+        do { try await api.delete(b.id) } catch { note(error); throw error }
+        book?.remove(b.id)
+        Task { await resync() }
+        say("Törölve") { [weak self] in
+            Task { await self?.attempt { if let r = try await self?.api.restore(b.id) { self?.book?.put(r); self?.say("Visszaállítva") } } }
+        }
+    }
+    func setClosed(_ d: Day, _ on: Bool) async {
+        await attempt {
+            try await api.setClosed(d, on)
+            if on { book?.months[d.month]?.closedDays.insert(d.key) } else { book?.months[d.month]?.closedDays.remove(d.key) }
+            say(on ? "A nap lezárva" : "A nap újra foglalható")
+        }
+        await resync()
+    }
+
+    /// Szünet több napra. A foglalt vagy szabad napokat kihagyja, és meg is mondja, melyeket.
+    func createBreaks(_ draft: Draft) async throws -> String {
+        var ok = 0, skipped: [Day] = []
+        for d in draft.repeats.days(from: draft.day) {
+            await ensure(month: d.month)
+            guard let book, book.hours(d, draft.barber) != nil, !book.isClosed(d) else { skipped.append(d); continue }
+            do { self.book?.put(try await api.create(draft.payload(on: d))); ok += 1 }
+            catch let e as APIError where e.code == 409 { skipped.append(d) }
+            catch { note(error); throw error }
+        }
+        await resync()
+        return "\(ok) szünet felvéve" + (skipped.isEmpty ? "" : ", kimaradt: " + skipped.map(\.short).joined(separator: ", "))
+    }
+}

@@ -1,0 +1,47 @@
+name: App
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: app, cancel-in-progress: true }
+jobs:
+  proba:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen
+      - name: Tesztek szimulátoron
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          xcodebuild test -project NextFade.xcodeproj -scheme NextFade -destination "id=$ID" -resultBundlePath build/r.xcresult -parallel-testing-enabled YES 2>&1 | tee build/test.log | grep -E "error:|warning: .*swift|Test Case|\*\*|Executed" || { tail -60 build/test.log; exit 1; }
+      - if: always()
+        run: xcrun xcresulttool export attachments --path build/r.xcresult --output-path build/kepek || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: kepernyokepek, path: build/kepek }
+  app:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen
+      - name: Fordítás iPhone-ra, aláírás nélkül
+        run: |
+          set -o pipefail
+          V=1.0.${{ github.run_number }}
+          xcodebuild build -project NextFade.xcodeproj -scheme NextFade -configuration Release -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=$V CURRENT_PROJECT_VERSION=${{ github.run_number }} 2>&1 | tee build/b.log | grep -E "error:|warning: .*swift|\*\*" || { tail -60 build/b.log; exit 1; }
+          mkdir -p out/Payload && cp -R build/dd/Build/Products/Release-iphoneos/NextFade.app out/Payload/
+          (cd out && zip -qry NextFade.ipa Payload && rm -r Payload)
+          python3 eszkozok/forras.py "$V" "${{ github.repository }}" out
+      - uses: actions/upload-artifact@v4
+        with: { name: NextFade-ipa, path: out }
+  kiadas:
+    needs: [proba, app]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: NextFade-ipa, path: out }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "v1.0.${{ github.run_number }}" out/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Next Fade 1.0.${{ github.run_number }}" --latest
