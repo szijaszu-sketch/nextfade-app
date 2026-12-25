@@ -82,6 +82,23 @@ final class CoreTests: XCTestCase {
         d.set(isBreak: true, c); XCTAssertEqual([d.duration, d.price], [30, 0]); XCTAssertEqual(d.name, "Szünet")
         let e = Draft(b.find("a")!, config: c); XCTAssertFalse(e.isMoved); XCTAssertNil(e.payload()["clientRef"])
     }
+    func testPlacing() {
+        let b = book([booking("RV-a", "10:00", 45), booking("b", "11:15", 30)])
+        XCTAssertEqual(b.firstFree(mon, barber: "lilla", length: 45, today: past), 540)
+        XCTAssertEqual(b.firstFree(mon, barber: "lilla", length: 45, today: mon, now: 601), 705)
+        XCTAssertNil(b.firstFree(Day("2026-12-13"), barber: "lilla", length: 45, today: past)); XCTAssertNil(b.firstFree(mon, barber: "lilla", length: 45, today: mon.adding(1)))
+        XCTAssertEqual(b.fit(mon, barber: "lilla", start: 645, length: 30), 645); XCTAssertEqual(b.fit(mon, barber: "lilla", start: 570, length: 45), 555)
+        XCTAssertEqual(b.fit(mon, barber: "lilla", start: 600, length: 45, ignoring: "RV-a"), 600); XCTAssertNil(b.fit(mon, barber: "lilla", start: 640, length: 300))
+        XCTAssertEqual(b.step(mon, barber: "lilla", start: 555, length: 45, forward: true), 705); XCTAssertEqual(b.step(mon, barber: "lilla", start: 705, length: 45, forward: false), 555)
+        XCTAssertEqual(b.step(mon, barber: "lilla", start: 547, length: 15, forward: true), 555); XCTAssertEqual(b.step(mon, barber: "lilla", start: 547, length: 15, forward: false), 540)
+        XCTAssertNil(b.step(mon, barber: "lilla", start: 0, length: 30, forward: false))
+    }
+    func testExtra() {
+        let b = book([booking("RV-1", "10:00", 30), booking("RX-1", "10:30", 15), booking("RV-2", "12:00", 30), booking("RX-2", "12:30", 15, status: "cancelled")])
+        XCTAssertEqual(["RV-1", "RX-1", "RV-2"].map { b.extra(b.find($0)!) }, [15, 15, 0])
+        let r = ExtraRule(barber: "lilla", barberName: "Lilla", service: "Hajvágás", minutes: 45)
+        XCTAssertEqual([r.stepped(false), r.stepped(true)], [0, 60])
+    }
     func testRepeats() {
         XCTAssertEqual(Repeat.week1.days(from: Day("2026-12-17")).map(\.key), ["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"])
         XCTAssertEqual(Repeat.weekly4.days(from: mon).last?.key, "2027-01-04"); XCTAssertEqual(Repeat.once.days(from: mon), [mon])

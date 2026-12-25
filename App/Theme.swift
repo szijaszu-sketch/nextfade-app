@@ -1,24 +1,27 @@
 import SwiftUI
 import UIKit
 
-/// A weboldal színei és betűi.
+/// A weboldal világos színei és betűi. Sötét változat szándékosan nincs.
 enum Theme {
-    static let bg = Color(light: 0xFFFFFF, dark: 0x07070A)
-    static let bg2 = Color(light: 0xF4F4F6, dark: 0x0E0E13)
-    static let card = Color(light: 0xFFFFFF, dark: 0x141419)
-    static let card2 = Color(light: 0xF1F1F4, dark: 0x1C1C23)
-    static let fg = Color(light: 0x0A0A0C, dark: 0xF6F6F8)
-    static let fg2 = Color(light: 0x50505A, dark: 0xAEAEB9)
-    static let line = Color(light: 0xDEDEE0, dark: 0x26262B)
-    static let red = Color(light: 0xC4142B, dark: 0xFF1F3D)
-    static let ok = Color(light: 0x0B7A53, dark: 0x2BC48A)
-    static let warn = Color(light: 0x8A5A00, dark: 0xF2B53C)
+    static let bg = Color(hex: 0xFFFFFF)
+    static let bg2 = Color(hex: 0xF4F4F6)
+    static let card = Color(hex: 0xFFFFFF)
+    static let card2 = Color(hex: 0xF1F1F4)
+    static let fg = Color(hex: 0x0A0A0C)
+    static let fg2 = Color(hex: 0x50505A)
+    static let line = Color(hex: 0xDEDEE0)
+    /// A naptár vonalai: óra, fél óra, negyedóra.
+    static let hour = Color(hex: 0xB9B9C3), half = Color(hex: 0xD3D3DB), quarter = Color(hex: 0xE4E4EA)
+    static let clash = Color(hex: 0xD6152F)
+    static let red = Color(hex: 0xC4142B)
+    static let ok = Color(hex: 0x0B7A53)
+    static let warn = Color(hex: 0x8A5A00)
 
     static func barber(_ id: String) -> Color {
         switch id {
-        case "lilla": Color(light: 0x5B3FD6, dark: 0x8E72FF)
+        case "lilla": Color(hex: 0x5B3FD6)
         case "krisztian": red
-        default: Color(light: 0x5E6675, dark: 0x7C8494)
+        default: Color(hex: 0x5E6675)
         }
     }
 
@@ -31,9 +34,7 @@ enum Theme {
 }
 
 extension Color {
-    init(light: UInt32, dark: UInt32) {
-        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
-    }
+    init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
 }
 extension UIColor {
     convenience init(hex: UInt32) {
@@ -83,9 +84,9 @@ extension View {
             Button("Mégse", role: .cancel) {}
         } message: { v in Text(v.message) }
     }
-    /// Egységes kártyás lista a sötét háttéren.
-    func pageStyle() -> some View {
-        font(.text(17)).scrollContentBackground(.hidden).background(Theme.bg)
+    /// Egységes lista; a kártyás oldalak háttere halvány szürke, hogy a kártyák elváljanak.
+    func pageStyle(cards: Bool = false) -> some View {
+        font(.text(17)).scrollContentBackground(.hidden).background(cards ? Theme.bg2 : Theme.bg)
     }
 }
 

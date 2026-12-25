@@ -7,10 +7,10 @@ struct SettingsView: View {
     @State private var devices: [AdminDevice] = []
     @State private var sync: SyncStatus?
     @State private var syncing = false
+    @State private var rules: [ExtraRule] = []
     @State private var question: Question?
 
     var body: some View {
-        @Bindable var model = model
         NavigationStack {
             Form {
                 Section("Kié ez a telefon?") {
@@ -28,10 +28,17 @@ struct SettingsView: View {
                     Text("Az iPhone magának osztja be, mikor nézhet rá az app a foglalásokra, ezért az értesítés késhet. Az appot megnyitva mindig a friss állapotot látod.").font(.text(14))
                 }
                 .listRowBackground(Theme.card)
-                Section("Megjelenés") {
-                    Picker("Téma", selection: $model.prefs.theme) { ForEach(Prefs.Look.allCases, id: \.self) { Text($0.label).tag($0) } }
+                if !rules.isEmpty {
+                    Section {
+                        ForEach(rules) { r in
+                            Stepper { LabeledContent("\(r.barberName), \(r.service)", value: r.minutes == 0 ? "nincs" : "\(r.minutes) perc") }
+                                onIncrement: { set(r, r.stepped(true)) } onDecrement: { set(r, r.stepped(false)) }
+                        }
+                    } header: { Text("Automatikus ráhagyás") } footer: {
+                        Text("A Reservióban foglalt vendégnek összesen ennyi időt tartunk fenn. Egy-egy foglalásnál a naptárban is átírhatod.").font(.text(14))
+                    }
+                    .listRowBackground(Theme.card)
                 }
-                .listRowBackground(Theme.card)
                 Section {
                     LabeledContent("Állapot") { Text(sync == nil ? "Betöltés…" : sync?.problem == nil ? "Rendben" : "Hiba").foregroundStyle(sync?.problem == nil ? Theme.fg2 : Theme.red) }
                     if let p = sync?.problem { Text(p).font(.text(15)).foregroundStyle(Theme.red) }
@@ -50,14 +57,13 @@ struct SettingsView: View {
                 .listRowBackground(Theme.card)
                 Section {
                     NavigationLink("Jelszó megváltoztatása") { PasswordView() }
-                    Button("Webes admin megnyitása") { openURL(URL(string: "https://www.nextfade.hu/app/")!) }
                     Button("Kilépés", role: .destructive) { question = Question(title: "Kilépsz?", message: "Ezen a telefonon újra be kell majd lépni.", answers: [.init(label: "Kilépek", role: .destructive) { Task { await model.logout() } }]) }.foregroundStyle(Theme.red)
                 } footer: { Text("Next Fade \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.text(14)) }
                 .listRowBackground(Theme.card)
             }
-            .pageStyle().foregroundStyle(Theme.fg)
+            .pageStyle(cards: true).foregroundStyle(Theme.fg)
             .navigationTitle("Beállítások")
-            .task { devices = (try? await model.api.devices()) ?? []; sync = try? await model.api.syncStatus() }
+            .task { devices = (try? await model.api.devices()) ?? []; sync = try? await model.api.syncStatus(); rules = (try? await model.api.rules()) ?? [] }
             .asking($question)
         }
     }
@@ -67,6 +73,10 @@ struct SettingsView: View {
             if await Watcher.enable() { model.prefs.notify = true; Watcher.schedule() }
             else { question = Question(title: "Az értesítés le van tiltva", message: "Az iPhone Beállítások appjában kapcsolhatod be.", answers: [.init(label: "Megnyitás") { openURL(URL(string: UIApplication.openSettingsURLString)!) }]) }
         }
+    }
+    private func set(_ r: ExtraRule, _ minutes: Int) {
+        guard minutes != r.minutes else { return }
+        Task { if await model.attempt({ rules = try await model.api.setRule(r, minutes: minutes) }) { await model.resync() } }
     }
     private func syncNow() {
         syncing = true
@@ -102,6 +112,6 @@ struct PasswordView: View {
             }
             .buttonStyle(MainButton()).disabled(busy || old.isEmpty || new.count < 8 || new != again).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
         }
-        .pageStyle().navigationTitle("Jelszó").navigationBarTitleDisplayMode(.inline)
+        .pageStyle(cards: true).navigationTitle("Jelszó").navigationBarTitleDisplayMode(.inline)
     }
 }

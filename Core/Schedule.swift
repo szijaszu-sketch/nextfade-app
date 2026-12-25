@@ -64,6 +64,35 @@ struct ScheduleBook: Sendable {
         }
     }
 
+    /// Az első kezdés, ahová befér, adott perctől.
+    func firstFree(_ d: Day, barber: String, length: Int, from: Int = 0, today: Day = .today, now: Int = Clock.now()) -> Int? {
+        guard let h = hours(d, barber), !isClosed(d), d >= today else { return nil }
+        let a = max(h.lowerBound, from, d == today ? now : 0)
+        return stride(from: (a + 14) / 15 * 15, through: h.upperBound - length, by: 15).first { clash(d, barber: barber, start: $0, length: length) == nil }
+    }
+    /// Koppintás vagy húzás után: ha a hely foglalt, a legközelebbi, ahová befér.
+    func fit(_ d: Day, barber: String, start: Int, length: Int, ignoring id: String? = nil) -> Int? {
+        let m = min(max(0, start), 1440 - length)
+        if clash(d, barber: barber, start: m, length: length, ignoring: id) == nil { return m }
+        guard let h = hours(d, barber) else { return nil }
+        return [-15, 15, -30, 30, -45, 45, -60, 60].map { m + $0 }.first {
+            $0 >= h.lowerBound && $0 + length <= h.upperBound && clash(d, barber: barber, start: $0, length: length, ignoring: id) == nil
+        }
+    }
+    /// A nyilak lépése: a következő negyedóra, a foglalt részeket átugorva.
+    func step(_ d: Day, barber: String, start: Int, length: Int, forward: Bool, ignoring id: String? = nil) -> Int? {
+        let first = forward ? (start / 15 + 1) * 15 : (start + 14) / 15 * 15 - 15
+        return stride(from: first, through: forward ? 1440 - length : 0, by: forward ? 15 : -15).first {
+            clash(d, barber: barber, start: $0, length: length, ignoring: id) == nil
+        }
+    }
+
+    /// A foglaláshoz tartozó ráhagyás hossza percben (RV-… foglalás, RX-… ráhagyás).
+    func extra(_ b: Booking) -> Int {
+        guard let x = find("RX-" + b.id.dropFirst(3)), x.isLive else { return 0 }
+        return x.duration
+    }
+
     /// Mennyire telt a nap, 0…1.
     func load(_ d: Day, barbers: [String]) -> Double? {
         var total = 0, used = 0

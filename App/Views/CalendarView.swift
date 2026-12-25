@@ -25,6 +25,7 @@ struct CalendarView: View {
                     Text("Nincs internet, az utolsó letöltött adatokat látod")
                         .font(.text(14)).frame(maxWidth: .infinity).padding(.vertical, 8).background(Theme.warn.opacity(0.18))
                 }
+                if let b = model.unsynced.first { notice(b) }
                 header
                 WeekStrip()
                 filter
@@ -32,6 +33,11 @@ struct CalendarView: View {
             }
             .background(Theme.bg)
             .toolbar(.hidden, for: .navigationBar)
+            .toolbar(model.placing == nil ? .automatic : .hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if model.placing != nil { PlacePanel { sheet = .edit($0) }.transition(.move(edge: .bottom)) }
+            }
+            .animation(.smooth(duration: 0.32), value: model.placing == nil)
         }
         .sheet(item: $sheet) { s in
             Group {
@@ -45,6 +51,27 @@ struct CalendarView: View {
             }
             .environment(model)
         }
+        .onChange(of: model.placing?.id) { _, p in if p != nil { sheet = nil } }
+        .onChange(of: model.day) { _, d in if let p = model.placing, p.day != d { model.changePlacing { $0.day = d } } }
+        .onChange(of: model.prefs.filter) { _, f in
+            if f != "all", let p = model.placing, p.barber != f, let c = model.config { model.changePlacing { $0.set(barber: f, c) } }
+        }
+    }
+
+    /// A Reservio többszöri küldésre sem vette át: ott kézzel kell lezárni az időt.
+    private func notice(_ b: Booking) -> some View {
+        Button { model.show(b.day); sheet = .booking(b) } label: {
+            HStack(spacing: 11) {
+                Image(systemName: "exclamationmark.arrow.triangle.2.circlepath").font(.system(size: 18, weight: .semibold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("A Reservio nem vette át: \(b.name)").font(.text(15, bold: true))
+                    Text("\(b.day.short) \(b.time), \(b.barberName). Zárold le ott is ezt az időt.").font(.text(14))
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 10).background(Theme.clash).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {
@@ -63,12 +90,14 @@ struct CalendarView: View {
                     .font(.text(16, bold: true)).padding(.horizontal, 14).frame(height: 38)
                     .overlay(Capsule().stroke(Theme.line)).transition(.scale(scale: 0.8).combined(with: .opacity))
             }
-            Button { sheet = .day } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }.accessibilityLabel("A nap beállításai")
-            Button { add() } label: {
-                Image(systemName: "plus").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.bg)
-                    .frame(width: 44, height: 44).background(Theme.fg, in: .circle)
+            if model.placing == nil { Button { sheet = .day } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }.accessibilityLabel("A nap beállításai") }
+            if model.placing == nil {
+                Button { model.startPlacing() } label: {
+                    Image(systemName: "plus").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.bg)
+                        .frame(width: 44, height: 44).background(Theme.fg, in: .circle)
+                }
+                .accessibilityLabel("Új foglalás").transition(.scale(scale: 0.6).combined(with: .opacity))
             }
-            .accessibilityLabel("Új foglalás")
         }
         .font(.system(size: 19, weight: .semibold))
         .padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 6)
@@ -83,7 +112,7 @@ struct CalendarView: View {
                 ForEach(model.barbers) { Text($0.name).tag($0.id) }
             }
             .pickerStyle(.segmented)
-            Text(summary).font(.text(14)).foregroundStyle(Theme.fg2).frame(maxWidth: .infinity, alignment: .leading)
+            if model.placing == nil { Text(summary).font(.text(14)).foregroundStyle(Theme.fg2).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
@@ -93,13 +122,6 @@ struct CalendarView: View {
         guard let book = model.book, book.isLoaded(model.day) else { return "Betöltés…" }
         let l = book.bookings(model.day).filter { model.shown.contains($0.barber) && $0.isLive && $0.isGuest }
         return l.isEmpty ? "Nincs foglalás" : "\(l.count) vendég · \(Money.text(l.reduce(0) { $0 + $1.price }))"
-    }
-
-    private func add() {
-        guard let c = model.config else { return }
-        let me = model.prefs.me ?? "both"
-        let who = model.prefs.filter != "all" ? model.prefs.filter : me != "both" ? me : c.barbers.first?.id ?? ""
-        sheet = .edit(Draft(day: max(model.day, .today), barber: who, config: c))
     }
 }
 

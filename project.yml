@@ -29,6 +29,7 @@ targets:
         CFBundleLocalizations: [hu]
         UILaunchScreen: { UIColorName: Launch }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Light
         UIAppFonts: [Oswald-SemiBold.ttf, SpaceGrotesk-Regular.ttf, SpaceGrotesk-Bold.ttf]
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [hu.nextfade.admin.refresh]

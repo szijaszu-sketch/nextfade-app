@@ -75,7 +75,6 @@ struct DayMenu: View {
                     Toggle(isOn: Binding(get: { closed }, set: { setClosed($0) })) {
                         VStack(alignment: .leading, spacing: 2) { Text("Zárva ezen a napon"); Text("Az oldalunkon senki nem tud rá foglalni").font(.text(14)).foregroundStyle(Theme.fg2) }
                     }
-                    Button { addBreak() } label: { Label("Szünet felvétele", systemImage: "cup.and.saucer.fill") }
                 }
                 .tint(Theme.ok).foregroundStyle(Theme.fg).listRowBackground(Theme.card2)
                 Section("Nézet") {
@@ -97,12 +96,6 @@ struct DayMenu: View {
         question = Question(title: "Lezárod a napot?", message: "\(n) foglalás már van erre a napra. Ezek megmaradnak, csak új nem jöhet az oldalunkról.", answers: [
             .init(label: "Lezárom") { Task { await model.setClosed(d, true) } },
         ])
-    }
-    private func addBreak() {
-        guard let c = model.config else { return }
-        let me = model.prefs.me ?? "both"
-        let who = model.prefs.filter != "all" ? model.prefs.filter : me != "both" ? me : c.barbers.first?.id ?? ""
-        sheet = .edit(Draft(day: model.day, barber: who, isBreak: true, config: c))
     }
 }
 

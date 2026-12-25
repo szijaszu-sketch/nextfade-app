@@ -40,7 +40,7 @@ enum Watcher {
     static func check() async {
         let prefs = Prefs.load(), api = API()
         guard prefs.notify, let last = UserDefaults.standard.string(forKey: key), !last.isEmpty,
-              (try? await api.resume()) == true, let feed = try? await api.feed() else { return }
+              (try? await api.resume()) == true, let feed = (try? await api.feed())?.events else { return }
         let fresh = feed.filter { $0.at > last && (prefs.me == nil || prefs.me == "both" || $0.booking.barber == prefs.me) }
         remember(feed)
         for e in fresh.prefix(5).reversed() { await post(title: e.isNew ? "Új foglalás" : "Lemondás", body: text(e.booking), id: e.id) }

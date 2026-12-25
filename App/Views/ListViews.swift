@@ -47,6 +47,7 @@ struct SearchView: View {
             .autocorrectionDisabled()
             .task(id: query) { await run() }
             .sheet(item: $open, onDismiss: { Task { await run() } }) { BookingView(booking: $0) }
+            .onChange(of: model.placing?.id) { _, p in if p != nil { open = nil } }
         }
     }
     @ViewBuilder private func section(_ title: String, _ l: [Booking]) -> some View {
@@ -100,6 +101,7 @@ struct FeedView: View {
             .refreshable { await model.loadFeed() }
             .onAppear { seen = model.seenAt; Task { await model.loadFeed(); model.markSeen() } }
             .sheet(item: $open) { BookingView(booking: $0) }
+            .onChange(of: model.placing?.id) { _, p in if p != nil { open = nil } }
         }
     }
     private struct Group: Identifiable { var day: Day; var events: [FeedEvent]; var id: Day { day } }

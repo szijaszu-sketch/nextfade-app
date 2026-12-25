@@ -16,7 +16,7 @@ struct BookingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if booking.isBreak { lockedBreak } else { head; contact; attendance; details; origin }
+                    if booking.isBreak { lockedBreak } else { head; contact; attendance; extra; details; origin }
                 }
                 .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 24)
                 .animation(.smooth(duration: 0.3), value: booking)
@@ -26,17 +26,17 @@ struct BookingView: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
             .safeAreaInset(edge: .bottom) { if !booking.locked { footer } }
         }
-        .presentationDetents(booking.isBreak ? [.height(260)] : [.medium, .large])
+        .presentationDetents(booking.isExtra ? [.height(390)] : booking.isBreak ? [.height(260)] : [.medium, .large])
         .presentationBackground(Theme.card)
         .overlay(alignment: .bottom) { ToastView() }
         .asking($question)
         .sheet(item: $editing) { d in EditView(draft: d) { b in if let b { booking = b } else { dismiss() } } }
         .sensoryFeedback(.success, trigger: booking.status)
-        .task { await loadHistory() }
+        .task { await model.ensure(month: booking.day.month); await loadHistory() }
     }
 
     private var title: String {
-        if booking.serviceId == "extra" { return "Ráhagyás" }
+        if booking.isExtra { return "Ráhagyás" }
         if booking.isBreak { return "Nem foglalható" }
         return booking.source == "reservio" ? "Reservio-foglalás" : booking.source == "google" ? "Google-naptár" : "Foglalás"
     }
@@ -45,9 +45,13 @@ struct BookingView: View {
     private var lockedBreak: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(when).font(.text(18, bold: true))
-            Text(booking.serviceId == "extra"
-                 ? "Automatikus ráhagyás egy Reservio-foglalás után, mert ott rövidebb idő van megadva. A foglalással együtt mozog és törlődik."
-                 : "Ez a szünet a Reservio-beosztásból jön. Ott tudod módosítani.").foregroundStyle(Theme.fg2)
+            if booking.isExtra {
+                Text("Ennyi perccel tovább foglalt a hely \(booking.barberName) naptárában a Reservio-foglalás után. A foglalással együtt mozog.").foregroundStyle(Theme.fg2)
+                ExtraChips(booking: booking).padding(.top, 6)
+                Text("Az alapértéket a Beállításokban írhatod át.").font(.text(14)).foregroundStyle(Theme.fg2)
+            } else {
+                Text("Ez a szünet a Reservio-beosztásból jön. Ott tudod módosítani.").foregroundStyle(Theme.fg2)
+            }
         }
     }
 
@@ -87,6 +91,15 @@ struct BookingView: View {
                 Button { set(booking.status == .noshow ? .confirmed : .noshow) } label: { Tile(label: "Nem jött el", icon: "person.slash.fill", on: booking.status == .noshow) }
             }
             .buttonStyle(.plain).disabled(busy)
+        }
+    }
+
+    @ViewBuilder private var extra: some View {
+        if booking.isReservio, booking.isLive, booking.day >= .today {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Ráhagyás utána, percben").font(.text(15)).foregroundStyle(Theme.fg2)
+                ExtraChips(booking: booking)
+            }
         }
     }
 

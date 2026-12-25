@@ -17,7 +17,6 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
         signedIn = !args.contains("-login")
         var p = Prefs()
         if !args.contains("-login") { p.me = "both" }
-        if args.contains("-light") { p.theme = .light }
         p.save()
         seed()
         let c = URLSessionConfiguration.ephemeral
@@ -40,7 +39,8 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
                     let s = services[(n + i) % 3]
                     add(["date": d.key, "time": Clock.text(t), "barber": who, "serviceId": s.id, "duration": who == "lilla" ? s.lilla : s.krisztian, "price": s.price,
                          "name": names[n % names.count], "phone": "+36 00 000 00\(Clock.two(n % names.count))", "email": n % 2 == 0 ? "vendeg\(n % names.count)@example.com" : "",
-                         "note": n % 7 == 0 ? "Oldalt rövidebbre" : "", "source": n % 4 == 0 ? "reservio" : "online", "locked": n % 4 == 0])
+                         "note": n % 7 == 0 ? "Oldalt rövidebbre" : "", "id": n % 4 == 0 ? "RV-\(n)" : "NF-\(n)", "source": n % 4 == 0 ? "reservio" : "online", "locked": n % 4 == 0])
+                    if n % 8 == 0 { extra("\(n)", 15) }
                     n += 1
                 }
                 add(["date": d.key, "time": "12:30", "barber": who, "serviceId": "break", "duration": 30, "name": "Szünet", "price": 0])
@@ -56,6 +56,17 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
         bookings.append(b); version += 1
         return b
     }
+
+    @discardableResult private static func extra(_ rid: String, _ minutes: Int) -> [String: Any]? {
+        guard let b = bookings.first(where: { $0["id"] as? String == "RV-" + rid }) else { return nil }
+        let was = bookings.contains { $0["id"] as? String == "RX-" + rid }
+        bookings.removeAll { $0["id"] as? String == "RX-" + rid }
+        guard minutes > 0 || was else { return nil }
+        let end = Clock.minutes(b["time"] as! String) + (b["duration"] as! Int)
+        return add(["id": "RX-" + rid, "date": b["date"]!, "time": Clock.text(end), "duration": max(5, minutes), "barber": b["barber"]!, "serviceId": "extra",
+                    "name": "Ráhagyás", "price": 0, "source": "reservio", "locked": true, "status": minutes > 0 ? "confirmed" : "cancelled"])
+    }
+    nonisolated(unsafe) private static var rule = 45
 
     // MARK: URLProtocol
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -97,6 +108,12 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
             let l = bookings.filter { let d = $0["date"] as! String; return d >= q("from") && d <= q("to") }
             return (200, ["bookings": l, "blocked": ["dates": Array(closed), "slots": [String: Any]()] as [String: Any], "schedule": [String: Any](), "version": version] as [String: Any])
         case ("bookings", "POST") where parts.count == 2: return (201, ["booking": add(body)])
+        case ("bookings", "POST") where parts.last == "extra":
+            let x = extra(String(parts[2].dropFirst(3)), body["minutes"] as? Int ?? 0)
+            return (200, ["booking": x ?? NSNull()] as [String: Any])
+        case ("extend", _):
+            if let m = body["minutes"] as? Int { rule = m }
+            return (200, ["rules": [["barber": "lilla", "barberName": "Lilla", "service": "Hajvágás", "minutes": rule] as [String: Any]]])
         case ("bookings", "PATCH"):
             guard let i = bookings.firstIndex(where: { $0["id"] as? String == parts[2] }) else { return (404, ["message": "Nincs ilyen foglalás."]) }
             bookings[i].merge(body) { _, x in x }
@@ -112,7 +129,7 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
             return (200, ["bookings": bookings.filter { ($0["name"] as! String).lowercased().contains(t) || Phone.digits($0["phone"] as! String).contains(t) }])
         case ("feed", _):
             let f = ISO8601DateFormatter()
-            return (200, ["events": bookings.filter { $0["serviceId"] as? String != "break" }.suffix(9).enumerated().map { i, b in
+            return (200, ["events": bookings.filter { !["break", "extra"].contains($0["serviceId"] as? String) }.suffix(9).enumerated().map { i, b in
                 ["kind": i == 3 ? "cancelled" : "new", "at": f.string(from: Date(timeIntervalSinceNow: Double(-i) * 9000 - 600)), "booking": b] as [String: Any] }])
         case ("devices", _): return (200, ["devices": [["id": 1, "label": "iPhone · Next Fade app", "lastSeen": "", "current": true] as [String: Any]]])
         case ("gcal", "GET"): return (200, ["connected": true])

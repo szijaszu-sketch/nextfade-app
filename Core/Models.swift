@@ -47,6 +47,9 @@ struct Booking: Decodable, Identifiable, Hashable, Sendable {
     var isLive: Bool { status != .cancelled && status != .noshow }
     var isBreak: Bool { serviceId == "break" || serviceId == "extra" }
     var isGuest: Bool { !isBreak }
+    /// Ráhagyás egy Reservio-foglalás után: a hossza itt is átírható.
+    var isExtra: Bool { serviceId == "extra" }
+    var isReservio: Bool { source == "reservio" }
     var title: String { serviceId == "extra" ? "Ráhagyás" : name }
     var serviceText: String { serviceName + (beard ? " + szakáll" : "") }
     func hasStarted(today: Day = .today, now: Int = Clock.now()) -> Bool { day < today || (day == today && start <= now) }
@@ -115,6 +118,17 @@ struct FeedEvent: Decodable, Identifiable, Sendable {
     var id: String { at + kind + booking.id }
     var isNew: Bool { kind == "new" }
     var date: Date { ISO8601DateFormatter().date(from: at) ?? Date() }
+}
+
+/// Automatikus ráhagyás: a Reservióban foglalt vendégnek összesen ennyi perc jár (0 = nincs).
+struct ExtraRule: Decodable, Identifiable, Hashable, Sendable {
+    var barber: String
+    var barberName: String
+    var service: String
+    var minutes: Int
+    var id: String { barber + "|" + service }
+    /// A következő választható érték: nincs, 45, 60 … 120 perc.
+    func stepped(_ up: Bool) -> Int { up ? (minutes == 0 ? 45 : min(120, minutes + 15)) : (minutes > 45 ? minutes - 15 : 0) }
 }
 
 struct AdminDevice: Decodable, Identifiable, Sendable {

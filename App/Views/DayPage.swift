@@ -39,6 +39,10 @@ struct DayPage: View {
     @State private var lastDrag = Date.distantPast
     @State private var lifts = 0
     @State private var columnWidth: CGFloat = 150
+    @State private var pull: Pull?
+
+    /// A felvétel alatt álló időpont húzása.
+    private struct Pull { var grip: CGFloat; var point: CGPoint }
 
     private struct Drag {
         var booking: Booking
@@ -49,6 +53,12 @@ struct DayPage: View {
         var start: Int
         var length: Int
         var changed: Bool { barber != booking.barber || start != booking.start || length != booking.duration }
+    }
+
+    /// A felvétel alatt álló időpont, ha erre a napra esik.
+    private var block: Draft? {
+        guard let p = model.placing, p.day == day, p.start != nil, model.shown.contains(p.barber) else { return nil }
+        return p
     }
 
     private let gutter: CGFloat = 48
@@ -68,6 +78,7 @@ struct DayPage: View {
                     grid(width)
                         .frame(width: geo.size.width, height: y(frameRange.upperBound), alignment: .topLeading)
                         .contentShape(.rect)
+                        .coordinateSpace(.named("grid"))
                         .onTapGesture { tap($0, width) }
                         .gesture(HoldDrag(began: { lift($0, width) }, moved: { move($0, width) }, ended: { drop($0) }))
                         .padding(.vertical, 12)
@@ -76,12 +87,13 @@ struct DayPage: View {
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, v in offset = v }
                 .onAppear { viewport = geo.size.height; columnWidth = width; settle() }
                 .onChange(of: width) { _, v in columnWidth = v }
-                .onChange(of: geo.size.height) { _, h in viewport = h }
+                .onChange(of: geo.size.height) { _, h in viewport = h; reveal() }
                 .refreshable { await model.reload() }
             }
         }
         .onChange(of: book?.isLoaded(day)) { _, ok in if ok == true { settle() } }
-        .task(id: drag == nil) { await autoScroll() }
+        .onChange(of: block?.start) { reveal() }
+        .task(id: drag == nil && pull == nil) { await autoScroll() }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifts)
         .sensoryFeedback(.selection, trigger: drag?.start)
         .asking($question)
@@ -123,19 +135,83 @@ struct DayPage: View {
             ForEach(Array(model.shown.enumerated()), id: \.element) { i, id in
                 offHours(id, w).offset(x: gutter + CGFloat(i) * w)
             }
-            ForEach(Array(stride(from: frameRange.lowerBound, through: frameRange.upperBound, by: 60)), id: \.self) { m in
-                HStack(spacing: 8) {
-                    Text("\(m / 60):00").font(.text(12)).foregroundStyle(Theme.fg2).monospacedDigit().frame(width: gutter - 8, alignment: .trailing)
-                    Rectangle().fill(Theme.line).frame(height: 1)
-                }
-                .frame(height: 16).offset(y: y(m) - 8).accessibilityHidden(true)
-            }
+            lines
             ForEach(Array(model.shown.enumerated()), id: \.element) { i, id in
                 column(id, w).offset(x: gutter + CGFloat(i) * w)
             }
             if day == .today { nowLine }
+            if let p = block, let s = p.start, let i = model.shown.firstIndex(of: p.barber) {
+                placed(p, w).offset(x: gutter + CGFloat(i) * w, y: y(s)).transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
             if let d = drag, let i = model.shown.firstIndex(of: d.barber) { ghost(d, w).offset(x: gutter + CGFloat(i) * w, y: y(d.start)) }
         }
+    }
+
+    /// Óra-, félóra- és negyedóra-vonalak. Felvétel közben a negyedek felirata is látszik.
+    private var lines: some View {
+        let f = frameRange, fine = model.placing != nil || quarter > 24
+        return ZStack(alignment: .topLeading) {
+            Canvas { g, size in
+                for m in stride(from: f.lowerBound, through: f.upperBound, by: 15) {
+                    let at = y(m) + 8, part = m % 60
+                    var p = Path(); p.move(to: CGPoint(x: part == 0 ? gutter - 4 : gutter, y: at)); p.addLine(to: CGPoint(x: size.width, y: at))
+                    g.stroke(p, with: .color(part == 0 ? Theme.hour : part == 30 ? Theme.half : Theme.quarter), lineWidth: 1)
+                }
+            }
+            .frame(height: y(f.upperBound) + 16).offset(y: -8)
+            ForEach(Array(stride(from: f.lowerBound, through: f.upperBound, by: 15)).filter { $0 % 60 == 0 || $0 % 60 == 30 || fine }, id: \.self) { m in
+                Text(m % 60 == 0 ? "\(m / 60):00" : ":\(m % 60)").font(.text(m % 60 == 0 ? 13 : 11, bold: m % 60 == 0))
+                    .foregroundStyle(m % 60 == 0 ? Theme.fg : Theme.fg2).monospacedDigit()
+                    .frame(width: gutter - 8, height: 16, alignment: .trailing).offset(y: y(m) - 8)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// A naptárban húzható, felvétel alatt álló időpont.
+    private func placed(_ p: Draft, _ w: CGFloat) -> some View {
+        let s = p.start ?? 0, h = max(quarter, CGFloat(p.duration) / 15 * quarter) - 2
+        let hit = book?.clash(day, barber: p.barber, start: s, length: p.duration, ignoring: p.original?.id) != nil
+        return VStack(alignment: .leading, spacing: 1) {
+            Text("\(Clock.text(s))–\(Clock.text(s + p.duration))").font(.text(15, bold: true)).monospacedDigit()
+            if h > 40 { Text(hit ? "Itt foglalt" : p.isBreak ? "Szünet" : p.name.trimmed.isEmpty ? "Új vendég" : p.name).font(.text(14)).opacity(0.8) }
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .padding(.horizontal, 10).padding(.vertical, h > 40 ? 6 : 0)
+        .frame(width: w - 6, height: h, alignment: h > 40 ? .topLeading : .leading)
+        .foregroundStyle(.white)
+        .background(hit ? Theme.clash : Theme.fg, in: .rect(cornerRadius: 10))
+        .overlay(alignment: .bottom) { if h > 56 { Capsule().fill(.white.opacity(0.45)).frame(width: 30, height: 4).padding(.bottom, 6) } }
+        .shadow(color: .black.opacity(pull == nil ? 0.22 : 0.38), radius: pull == nil ? 9 : 18, y: pull == nil ? 4 : 10)
+        .scaleEffect(pull == nil ? 1 : 1.025)
+        .animation(.snappy(duration: 0.18), value: s)
+        .animation(.snappy(duration: 0.18), value: p.barber)
+        .animation(.spring(duration: 0.3, bounce: 0.3), value: pull == nil)
+        .contentShape(.rect)
+        .highPriorityGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
+            .onChanged { g in
+                if pull == nil { pull = Pull(grip: g.startLocation.y - y(s), point: g.location) }
+                pull?.point = g.location
+                follow(w)
+            }
+            .onEnded { _ in pull = nil; lastDrag = Date(); model.changePlacing { _ in }; reveal() })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("A választott időpont: \(Clock.text(s))–\(Clock.text(s + p.duration))")
+        .accessibilityAdjustableAction { model.stepPlacing(forward: $0 == .increment) }
+    }
+    private func follow(_ w: CGFloat) {
+        guard let u = pull, let p = model.placing else { return }
+        let m = frameRange.lowerBound + Int(((u.point.y - u.grip) / quarter).rounded()) * 15
+        let to = min(max(m, frameRange.lowerBound), max(frameRange.lowerBound, frameRange.upperBound - p.duration))
+        if to != p.start { model.placing?.start = to }
+        if let i = columnIndex(u.point, w), model.shown[i] != p.barber, let c = model.config { model.placing?.set(barber: model.shown[i], c) }
+    }
+    /// Ha a választott időpont kilógna a képből, odagörget.
+    private func reveal() {
+        guard pull == nil, let p = block, let s = p.start else { return }
+        let top = y(s), bottom = y(s + p.duration) + 24
+        guard top < offset + 6 || bottom > offset + viewport - 6 else { return }
+        withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: max(0, top - viewport * 0.3)) }
     }
 
     @ViewBuilder private func offHours(_ id: String, _ w: CGFloat) -> some View {
@@ -162,13 +238,13 @@ struct DayPage: View {
                 EventCard(booking: p.booking, height: height(p.booking))
                     .frame(width: lane - 3, height: height(p.booking))
                     .offset(x: CGFloat(p.lane) * lane, y: y(p.booking.start))
-                    .opacity(drag?.booking.id == p.booking.id ? 0.3 : 1)
+                    .opacity(drag?.booking.id == p.booking.id || model.placing?.original?.id == p.booking.id ? 0.3 : 1)
                     .accessibilityAction { open(p.booking) }
             }
         }
     }
     private func items(_ id: String) -> [Placed] {
-        ScheduleBook.layout((book?.bookings(day) ?? []).filter { $0.barber == id && $0.duration < 1000 && (model.prefs.showCancelled || $0.status != .cancelled) })
+        ScheduleBook.layout((book?.bookings(day) ?? []).filter { $0.barber == id && $0.duration < 1000 && ($0.status != .cancelled || (model.prefs.showCancelled && !$0.isExtra)) })
     }
     private func height(_ b: Booking) -> CGFloat { max(quarter, CGFloat(b.duration) / 15 * quarter) - 2 }
 
@@ -178,7 +254,7 @@ struct DayPage: View {
             if frameRange.contains(m) {
                 HStack(spacing: 4) {
                     Text(Clock.text(m)).font(.text(11, bold: true)).monospacedDigit().foregroundStyle(.white)
-                        .padding(.horizontal, 4).padding(.vertical, 1).background(Color(uiColor: UIColor(hex: 0xD6152F)), in: .rect(cornerRadius: 5))
+                        .padding(.horizontal, 4).padding(.vertical, 1).background(Theme.clash, in: .rect(cornerRadius: 5))
                     Rectangle().fill(Theme.red).frame(height: 1.5)
                 }
                 .padding(.leading, 4).frame(height: 16).offset(y: y(m) - 8)
@@ -197,7 +273,7 @@ struct DayPage: View {
         .padding(.horizontal, 9).padding(.vertical, 5)
         .frame(width: w - 6, height: CGFloat(d.length) / 15 * quarter - 2, alignment: .topLeading)
         .foregroundStyle(hit ? .white : Theme.bg)
-        .background(hit ? Color(uiColor: UIColor(hex: 0xD6152F)) : Theme.fg, in: .rect(cornerRadius: 9))
+        .background(hit ? Theme.clash : Theme.fg, in: .rect(cornerRadius: 9))
         .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
         .animation(.snappy(duration: 0.16), value: d.start)
         .animation(.snappy(duration: 0.16), value: d.barber)
@@ -223,11 +299,15 @@ struct DayPage: View {
         sheet = b.isBreak && !b.locked && b.serviceId == "break" ? .edit(Draft(b, config: c)) : .booking(b)
     }
     private func tap(_ p: CGPoint, _ w: CGFloat) {
-        guard Date().timeIntervalSince(lastDrag) > 0.35, let c = model.config, let i = columnIndex(p, w) else { return }
-        if let b = hit(p, w) { return open(b) }
+        guard Date().timeIntervalSince(lastDrag) > 0.35, let i = columnIndex(p, w) else { return }
         let m = minute(p.y)
+        if let q = model.placing {
+            if q.day == day, q.barber == model.shown[i], let s = q.start, m >= s, m < s + q.duration { return }
+            return model.changePlacing { d in d.start = m; if let c = model.config { d.set(barber: model.shown[i], c) } }
+        }
+        if let b = hit(p, w) { return open(b) }
         if let r = book?.blockedRanges(day).first(where: { $0.contains(m) }) { return askUnblock(r) }
-        sheet = .edit(Draft(day: day, barber: model.shown[i], start: m, config: c))
+        model.startPlacing(barber: model.shown[i], at: m)
     }
     private func askUnblock(_ r: Range<Int>) {
         question = Question(title: "Feloldod a zárolást?", message: "\(Clock.text(r.lowerBound))–\(Clock.text(r.upperBound)) újra foglalható lesz.", answers: [
@@ -238,10 +318,10 @@ struct DayPage: View {
     // MARK: Áthelyezés
 
     private func lift(_ p: CGPoint, _ w: CGFloat) {
-        guard drag == nil, let b = hit(p, w) else { return }
+        guard drag == nil, model.placing == nil, let b = hit(p, w) else { return }
         lastDrag = Date()
         if b.locked {
-            model.say(b.serviceId == "extra" ? "Az automatikus ráhagyás a Reservio-foglalással együtt mozog." : "Ez a Reservióból jött, ott lehet áthelyezni.")
+            model.say(b.isExtra ? "A ráhagyás a foglalással együtt mozog. Koppints rá, ha a hosszát írnád át." : "Ez a Reservióból jött, ott lehet áthelyezni.")
             return
         }
         let h = height(b), grip = p.y - y(b.start)
@@ -286,16 +366,16 @@ struct DayPage: View {
 
     /// A képernyő széléhez húzva magától görget.
     private func autoScroll() async {
-        while drag != nil, !Task.isCancelled {
-            if let d = drag {
-                let v = d.point.y + 12 - offset
+        while drag != nil || pull != nil, !Task.isCancelled {
+            if let point = drag?.point ?? pull?.point {
+                let v = point.y + 12 - offset
                 let push: CGFloat = v < 60 ? (v - 60) / 8 : v > viewport - 60 ? (v - viewport + 60) / 8 : 0
                 let limit = max(0, y(frameRange.upperBound) + 24 - viewport)
                 let to = min(max(0, offset + push), limit)
                 if push != 0, abs(to - offset) > 0.1 {
-                    let moved = to - offset
+                    let moved = CGPoint(x: point.x, y: point.y + to - offset)
                     position.scrollTo(y: to)
-                    move(CGPoint(x: d.point.x, y: d.point.y + moved), columnWidth)
+                    if drag != nil { move(moved, columnWidth) } else { pull?.point = moved; follow(columnWidth) }
                 }
             }
             try? await Task.sleep(for: .milliseconds(16))
@@ -306,6 +386,7 @@ struct DayPage: View {
     private func settle() {
         guard !placedOnce, book?.isLoaded(day) == true else { return }
         placedOnce = true
+        if let s = block?.start { return position.scrollTo(y: max(0, y(s) - viewport * 0.3)) }
         let first = book?.bookings(day).first { $0.isLive && $0.isGuest && model.shown.contains($0.barber) }
         let now = Clock.now()
         let m = day == .today && now < frameRange.upperBound ? now - 60 : first.map { $0.start - 30 } ?? frameRange.lowerBound

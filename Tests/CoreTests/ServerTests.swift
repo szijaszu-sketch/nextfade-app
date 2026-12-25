@@ -40,6 +40,9 @@ final class ServerTests: XCTestCase {
         let br = try await api.create(pause.payload(on: day)); XCTAssertTrue(br.isBreak); try await api.delete(br.id)
         try await api.setClosed(day, true); book = try await load(); XCTAssertTrue(book.isClosed(day))
         try await api.setClosed(day, false); book = try await load(); XCTAssertFalse(book.isClosed(day))
+        let rules = try await api.rules()
+        if let r = rules.first { let set = try await api.setRule(r, minutes: r.stepped(true)); XCTAssertEqual(set.first { $0.id == r.id }?.minutes, r.stepped(true)); _ = try await api.setRule(r, minutes: r.minutes) }
+        do { _ = try await api.setExtra("RV-nincs", minutes: 15); XCTFail() } catch let e as APIError { XCTAssertEqual(e.code, 404) }
         _ = try await api.feed(); _ = try await api.syncStatus()
         let devices = try await api.devices(); XCTAssertEqual(devices.filter(\.current).count, 1)
         let v = try await api.version(); XCTAssertGreaterThan(v, 0)

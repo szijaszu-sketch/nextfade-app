@@ -2,20 +2,14 @@ import SwiftUI
 import Observation
 
 struct Prefs: Codable, Equatable {
-    enum Look: String, Codable, CaseIterable {
-        case dark, light, auto
-        var label: String { self == .dark ? "Sötét" : self == .light ? "Világos" : "Automatikus" }
-        var scheme: ColorScheme? { self == .dark ? .dark : self == .light ? .light : nil }
-    }
     var me: String?              // borbély azonosítója, vagy „both"
     var filter = "all"
-    var theme = Look.dark
     var zoom = 1
     var showCancelled = false
     var notify = false
 
     /// Egy negyedóra magassága.
-    var quarter: CGFloat { [16, 21, 27][min(2, max(0, zoom))] }
+    var quarter: CGFloat { [18, 22, 28][min(2, max(0, zoom))] }
 
     static func load() -> Prefs {
         guard let d = UserDefaults.standard.data(forKey: "prefs"), let p = try? JSONDecoder().decode(Prefs.self, from: d) else { return Prefs() }
@@ -51,6 +45,10 @@ final class AppModel {
     var seenAt = UserDefaults.standard.string(forKey: "seenAt") ?? ""
     var toast: Toast?
     var askWho = false
+    /// Felvétel vagy áthelyezés közben: a naptárban látszó, mozgatható időpont.
+    var placing: Draft?
+    /// Foglalások, amelyeket a Reservio nem vett át.
+    private(set) var unsynced: [Booking] = []
     var prefs = Prefs.load() { didSet { if prefs != oldValue { prefs.save() } } }
 
     let api: API
@@ -116,7 +114,7 @@ final class AppModel {
         Cache.clear(); Watcher.cancel()
         UserDefaults.standard.removeObject(forKey: "signedIn")
         UserDefaults.standard.removeObject(forKey: "seenAt")
-        book = nil; feed = []; version = 0; seenAt = ""; tab = .calendar; day = .today
+        book = nil; feed = []; unsynced = []; placing = nil; version = 0; seenAt = ""; tab = .calendar; day = .today
         phase = .login
     }
 
@@ -187,9 +185,9 @@ final class AppModel {
 
     func loadFeed() async {
         guard let f = try? await api.feed() else { return }
-        feed = f
+        feed = f.events; unsynced = f.unseen ?? []
         if seenAt.isEmpty { markSeen() }
-        Watcher.remember(f)
+        Watcher.remember(f.events)
     }
     func markSeen() {
         seenAt = feed.first?.at ?? ISO8601DateFormatter().string(from: Date())
@@ -220,6 +218,70 @@ final class AppModel {
             Task { await self?.attempt { if let r = try await self?.api.restore(b.id) { self?.book?.put(r); self?.say("Visszaállítva") } } }
         }
     }
+    /// Ráhagyás a Reservio-foglalás után; visszavonható.
+    @discardableResult
+    func setExtra(_ b: Booking, _ minutes: Int, undoable: Bool = true) async -> Bool {
+        let old = book?.extra(b) ?? 0
+        return await attempt {
+            if let x = try await api.setExtra(b.id, minutes: minutes) { book?.put(x) }
+            Task { await resync() }
+            say(minutes > 0 ? "Ráhagyás: \(minutes) perc" : "Nincs ráhagyás", undo: undoable ? { [weak self] in Task { await self?.setExtra(b, old, undoable: false) } } : nil)
+        }
+    }
+
+    // MARK: Időpont helye a naptárban
+
+    /// Plusz gomb (hely nélkül) vagy koppintás egy üres időre.
+    func startPlacing(barber: String? = nil, at start: Int? = nil) {
+        guard let config, let book else { return }
+        let me = prefs.me ?? "both"
+        let who = barber ?? (prefs.filter != "all" ? prefs.filter : me != "both" ? me : config.barbers.first?.id ?? "")
+        var d = Draft(day: start == nil ? max(day, .today) : day, barber: who, start: start, config: config)
+        if let start { d.start = book.fit(d.day, barber: who, start: start, length: d.duration) ?? start } else {
+            for n in 0..<21 {
+                let k = d.day.adding(n)
+                if let m = book.firstFree(k, barber: who, length: d.duration) { d.day = k; d.start = m; break }
+            }
+            if d.start == nil { d.start = 600 }
+        }
+        place(d)
+    }
+    func place(_ d: Draft) {
+        placing = d; tab = .calendar
+        if prefs.filter != "all", prefs.filter != d.barber { prefs.filter = d.barber }
+        if day != d.day { day = d.day }
+    }
+    func changePlacing(_ change: (inout Draft) -> Void) {
+        guard var d = placing else { return }
+        change(&d)
+        if let s = d.start, let m = book?.fit(d.day, barber: d.barber, start: s, length: d.duration, ignoring: d.original?.id) { d.start = m }
+        placing = d
+    }
+    func stepPlacing(forward: Bool) {
+        guard let d = placing, let s = d.start else { return }
+        if let m = book?.step(d.day, barber: d.barber, start: s, length: d.duration, forward: forward, ignoring: d.original?.id) { placing?.start = m }
+    }
+
+    /// Mentés: új foglalás, szünet vagy módosítás.
+    @discardableResult
+    func commit(_ d: Draft, mail: Bool? = nil) async throws -> Booking? {
+        var result: Booking?
+        if let o = d.original {
+            var p = d.payload()
+            if let mail { p["notifyGuest"] = mail }
+            result = try await save(o.id, p)
+            say(d.isMoved ? "Áthelyezve: \(d.day.long()) \(Clock.text(d.start ?? 0))" : "Mentve")
+        } else if d.isBreak, d.repeats != .once {
+            say(try await createBreaks(d))
+        } else {
+            try await create(d.payload())
+            say("Felvéve: \(d.day.long()) \(Clock.text(d.start ?? 0))")
+        }
+        placing = nil
+        if tab == .calendar { day = d.day }
+        return result
+    }
+
     func setClosed(_ d: Day, _ on: Bool) async {
         await attempt {
             try await api.setClosed(d, on)

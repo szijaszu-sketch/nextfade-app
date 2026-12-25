@@ -106,6 +106,11 @@ final class API: @unchecked Sendable {
     func update(_ id: String, _ patch: [String: Any]) async throws -> Booking { let o: One = try await send("/bookings/" + Self.escape(id), "PATCH", patch); return o.booking }
     func delete(_ id: String) async throws { try await raw("/bookings/" + Self.escape(id), method: "DELETE") }
     func restore(_ id: String) async throws -> Booking { let o: One = try await send("/bookings/" + Self.escape(id) + "/restore"); return o.booking }
+    private struct Maybe: Decodable { var booking: Booking? }
+    /// Ráhagyás egy Reservio-foglalás után; 0 perc = nincs.
+    func setExtra(_ id: String, minutes: Int) async throws -> Booking? {
+        let m: Maybe = try await send("/bookings/" + Self.escape(id) + "/extra", "POST", ["minutes": minutes]); return m.booking
+    }
     func search(_ q: String) async throws -> [Booking] { let m: Many = try await get("/search?q=" + Self.escape(q)); return m.bookings }
 
     func setClosed(_ d: Day, _ on: Bool) async throws { try await raw("/blocks", method: "POST", body: [on ? "add" : "remove": ["dates": [d.key]]]) }
@@ -119,8 +124,17 @@ final class API: @unchecked Sendable {
 
     // MARK: Egyéb
 
-    private struct Feed: Decodable { var events: [FeedEvent] }
-    func feed() async throws -> [FeedEvent] { let f: Feed = try await get("/feed"); return f.events }
+    struct Feed: Decodable, Sendable {
+        var events: [FeedEvent]
+        /// Foglalások, amelyeket a Reservio többszöri küldésre sem vett át.
+        var unseen: [Booking]?
+    }
+    func feed() async throws -> Feed { try await get("/feed") }
+    private struct Rules: Decodable { var rules: [ExtraRule] }
+    func rules() async throws -> [ExtraRule] { let r: Rules = try await get("/extend"); return r.rules }
+    func setRule(_ r: ExtraRule, minutes: Int) async throws -> [ExtraRule] {
+        let x: Rules = try await send("/extend", "POST", ["barber": r.barber, "service": r.service, "minutes": minutes]); return x.rules
+    }
     private struct Devices: Decodable { var devices: [AdminDevice] }
     func devices() async throws -> [AdminDevice] { let d: Devices = try await get("/devices"); return d.devices }
     func removeDevice(_ id: Int) async throws -> [AdminDevice] { let d: Devices = try await send("/devices/\(id)", "DELETE"); return d.devices }
