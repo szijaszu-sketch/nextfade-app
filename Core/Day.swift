@@ -16,6 +16,12 @@ enum HU {
     static let daysShort = ["V", "H", "K", "Sze", "Cs", "P", "Szo"]
 }
 
+/// A pontos idő. A próbamód rögzíti, hogy a tesztek ne függjenek a napszaktól.
+enum Now {
+    nonisolated(unsafe) static var fixed: Date?
+    static var date: Date { fixed ?? Date() }
+}
+
 /// Egy naptári nap, a szerver alakjában tárolva: „2026-12-25".
 struct Day: Hashable, Comparable, Identifiable, Sendable {
     let key: String
@@ -30,7 +36,7 @@ struct Day: Hashable, Comparable, Identifiable, Sendable {
         self.init(year: c.year ?? 2000, month: c.month ?? 1, day: c.day ?? 1)
     }
 
-    static var today: Day { Day(date: Date()) }
+    static var today: Day { Day(date: Now.date) }
     static func < (a: Day, b: Day) -> Bool { a.key < b.key }
 
     var parts: (year: Int, month: Int, day: Int) {
@@ -76,7 +82,7 @@ enum Clock {
     static func text(_ m: Int) -> String { "\(two(m / 60)):\(two(m % 60))" }
     /// 570 → „9:30", 540 → „9"
     static func brief(_ m: Int) -> String { m % 60 == 0 ? "\(m / 60)" : "\(m / 60):\(two(m % 60))" }
-    static func now(_ date: Date = Date()) -> Int {
+    static func now(_ date: Date = Now.date) -> Int {
         let c = HU.calendar.dateComponents([.hour, .minute], from: date)
         return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }

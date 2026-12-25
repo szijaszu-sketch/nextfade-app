@@ -47,6 +47,9 @@ final class AppModel {
     var askWho = false
     /// Felvétel vagy áthelyezés közben: a naptárban látszó, mozgatható időpont.
     var placing: Draft?
+    /// Nyitott lap alatt nem lapozunk el a másnapra.
+    @ObservationIgnored var covered = false
+    @ObservationIgnored private var shownToday = Day.today
     /// Foglalások, amelyeket a Reservio nem vett át.
     private(set) var unsynced: [Booking] = []
     var prefs = Prefs.load() { didSet { if prefs != oldValue { prefs.save() } } }
@@ -59,7 +62,8 @@ final class AppModel {
 
     static func makeAPI() -> API {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-demo") { return DemoServer.api() }
+        let p = ProcessInfo.processInfo
+        if p.arguments.contains("-demo") || p.environment["XCTestConfigurationFilePath"] != nil { return DemoServer.api() }
         #endif
         return API()
     }
@@ -77,13 +81,15 @@ final class AppModel {
             book = ScheduleBook(config: c)
             if let m = Cache.read("month"), let p: MonthPayload = try? API.decode(m), let any = p.bookings.first { book?.months[any.day.month] = MonthData(p) }
         }
+        // Aki már belépett, annak azonnal a legutóbbi adatok látszanak, közben frissül.
+        let known = book != nil && UserDefaults.standard.bool(forKey: "signedIn")
+        if known { phase = .ready }
         do {
             guard try await api.resume() else { signedOut(); return }
             try await open()
-        } catch let e as APIError where e.isOffline && book != nil && UserDefaults.standard.bool(forKey: "signedIn") {
-            online = false; phase = .ready
         } catch let e as APIError where e.needsLogin { signedOut()
         } catch is CancellationError {
+        } catch where known { online = false
         } catch { phase = .failed(error.localizedDescription) }
     }
 
@@ -169,10 +175,19 @@ final class AppModel {
 
     /// Amíg az app látszik, 20 másodpercenként megnézi, változott-e valami.
     func keepFresh() async {
+        turnDay(back: true)
         while !Task.isCancelled {
+            turnDay(back: false)
             if phase == .ready { await reloadIfChanged() }
             try? await Task.sleep(for: .seconds(20))
         }
+    }
+    /// Éjfél után ne a tegnapi nap maradjon nyitva, különben arra venne fel foglalást.
+    private func turnDay(back: Bool) {
+        let t = Day.today
+        guard t != shownToday, placing == nil, !covered else { return }
+        shownToday = t
+        if back || day < t { day = t }
     }
     private func reloadIfChanged() async {
         do {
@@ -208,7 +223,7 @@ final class AppModel {
         } catch { note(error); throw error }
     }
     func create(_ body: [String: Any]) async throws {
-        do { book?.put(try await api.create(body)); Task { await resync() } } catch { note(error); throw error }
+        do { let b = try await api.create(body); book?.put(b); Task { await resync() } } catch { note(error); throw error }
     }
     func delete(_ b: Booking) async throws {
         do { try await api.delete(b.id) } catch { note(error); throw error }
@@ -297,7 +312,7 @@ final class AppModel {
         for d in draft.repeats.days(from: draft.day) {
             await ensure(month: d.month)
             guard let book, book.hours(d, draft.barber) != nil, !book.isClosed(d) else { skipped.append(d); continue }
-            do { self.book?.put(try await api.create(draft.payload(on: d))); ok += 1 }
+            do { let b = try await api.create(draft.payload(on: d)); self.book?.put(b); ok += 1 }
             catch let e as APIError where e.code == 409 { skipped.append(d) }
             catch { note(error); throw error }
         }

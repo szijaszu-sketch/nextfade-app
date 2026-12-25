@@ -4,6 +4,7 @@ import UIKit
 /// Hosszan nyomva megragadás: a rendszer saját mozdulata, ezért nem akad össze
 /// a görgetéssel és a lapozással.
 struct HoldDrag: UIGestureRecognizerRepresentable {
+    var enabled = true
     var began: (CGPoint) -> Void
     var moved: (CGPoint) -> Void
     var ended: (Bool) -> Void
@@ -14,6 +15,7 @@ struct HoldDrag: UIGestureRecognizerRepresentable {
         g.allowableMovement = 10
         return g
     }
+    func updateUIGestureRecognizer(_ g: UILongPressGestureRecognizer, context: Context) { g.isEnabled = enabled }
     func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
         let p = context.converter.localLocation
         switch g.state {
@@ -40,6 +42,7 @@ struct DayPage: View {
     @State private var lifts = 0
     @State private var columnWidth: CGFloat = 150
     @State private var pull: Pull?
+    @GestureState private var touching = false
 
     /// A felvétel alatt álló időpont húzása.
     private struct Pull { var grip: CGFloat; var point: CGPoint }
@@ -80,7 +83,7 @@ struct DayPage: View {
                         .contentShape(.rect)
                         .coordinateSpace(.named("grid"))
                         .onTapGesture { tap($0, width) }
-                        .gesture(HoldDrag(began: { lift($0, width) }, moved: { move($0, width) }, ended: { drop($0) }))
+                        .gesture(HoldDrag(enabled: model.placing == nil, began: { lift($0, width) }, moved: { move($0, width) }, ended: { drop($0) }))
                         .padding(.vertical, 12)
                 }
                 .scrollPosition($position)
@@ -93,6 +96,7 @@ struct DayPage: View {
         }
         .onChange(of: book?.isLoaded(day)) { _, ok in if ok == true { settle() } }
         .onChange(of: block?.start) { reveal() }
+        .onChange(of: touching) { _, on in if !on { release() } }        // megszakított húzásnál nincs onEnded
         .task(id: drag == nil && pull == nil) { await autoScroll() }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifts)
         .sensoryFeedback(.selection, trigger: drag?.start)
@@ -220,11 +224,14 @@ struct DayPage: View {
                 pull?.point = g.location
                 follow(w)
             }
-            .onEnded { _ in
-                pull = nil; lastDrag = Date()
-                model.changePlacing { _ in }
-                reveal()
-            }
+            .onEnded { _ in release() }
+            .updating($touching) { _, on, _ in on = true }
+    }
+    private func release() {
+        guard pull != nil else { return }
+        pull = nil; lastDrag = Date()
+        model.changePlacing { _ in }
+        reveal()
     }
     private func follow(_ w: CGFloat) {
         guard let u = pull, let p = model.placing else { return }
@@ -276,8 +283,8 @@ struct DayPage: View {
     private func height(_ b: Booking) -> CGFloat { max(quarter, CGFloat(b.duration) / 15 * quarter) - 2 }
 
     private var nowLine: some View {
-        TimelineView(.everyMinute) { t in
-            let m = Clock.now(t.date)
+        TimelineView(.everyMinute) { _ in
+            let m = Clock.now()
             if frameRange.contains(m) {
                 HStack(spacing: 4) {
                     Text(Clock.text(m)).font(.text(11, bold: true)).monospacedDigit().foregroundStyle(.white)

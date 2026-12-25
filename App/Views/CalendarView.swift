@@ -45,12 +45,13 @@ struct CalendarView: View {
                 case .booking(let b): BookingView(booking: b)
                 case .edit(let d): EditView(draft: d)
                 case .month: MonthView()
-                case .day: DayMenu(sheet: $sheet)
-                case .hours(let b): HoursView(day: model.day, barber: b)
+                case .day: DayMenu(sheet: $sheet).toasting()
+                case .hours(let b): HoursView(day: model.day, barber: b).toasting()
                 }
             }
             .environment(model)
         }
+        .onChange(of: sheet?.id) { _, s in model.covered = s != nil }
         .onChange(of: model.placing?.id) { _, p in if p != nil { sheet = nil } }
         .onChange(of: model.day) { _, d in if let p = model.placing, p.day != d { model.changePlacing { $0.day = d } } }
         .onChange(of: model.prefs.filter) { _, f in
@@ -121,7 +122,7 @@ struct CalendarView: View {
     private var summary: String {
         guard let book = model.book, book.isLoaded(model.day) else { return "Betöltés…" }
         let l = book.bookings(model.day).filter { model.shown.contains($0.barber) && $0.isLive && $0.isGuest }
-        return l.isEmpty ? "Nincs foglalás" : "\(l.count) vendég · \(Money.text(l.reduce(0) { $0 + $1.price }))"
+        return l.isEmpty ? "Nincs foglalás" : "\(l.count) vendég"
     }
 }
 
@@ -173,7 +174,7 @@ struct DayPager: View {
     @Environment(AppModel.self) private var model
     @Binding var sheet: CalendarSheet?
     @State private var center = Day.today
-    @State private var current: Day?
+    @State private var current: Day? = Day.today
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -187,7 +188,7 @@ struct DayPager: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $current)
         .scrollIndicators(.hidden)
-        .onAppear { if current == nil { center = model.day; current = model.day } }
+        .onAppear { if current != model.day { center = model.day; current = model.day } }
         .onChange(of: current) { _, d in if let d, d != model.day { model.day = d } }
         .onChange(of: model.day) { old, d in
             guard d != current else { return }

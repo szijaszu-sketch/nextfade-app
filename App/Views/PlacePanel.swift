@@ -15,11 +15,13 @@ struct PlacePanel: View {
                 if d.isBreak { pause(d) } else { service(d, c) }
                 time(d)
                 if let w = d.warning(book) {
-                    Label(w, systemImage: "exclamationmark.triangle.fill").font(.text(15)).foregroundStyle(blocked(d, book) ? Theme.red : Theme.warn)
+                    Label(w, systemImage: "exclamationmark.triangle.fill").font(.text(15)).foregroundStyle(d.isBlocked(book) ? Theme.red : Theme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button(busy ? "Mentés…" : !d.isBreak ? "Tovább" : d.isNew ? "Szünet mentése" : "Mentés") { d.isBreak ? save(d) : next(d) }
-                    .buttonStyle(MainButton()).disabled(busy || blocked(d, book))
+                HStack(spacing: 10) {
+                    if !d.isNew, !d.isBreak { Button("Adatok") { next(d) }.buttonStyle(MainButton(kind: .plain)).frame(width: 116).disabled(busy) }
+                    Button(busy ? "Mentés…" : action(d)) { go(d) }.buttonStyle(MainButton()).disabled(busy || d.isBlocked(book))
+                }
             }
             .font(.text(17))
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
@@ -33,10 +35,23 @@ struct PlacePanel: View {
         }
     }
 
-    /// Foglalt helyre a szerver sem enged menteni. Ismétlődő szünetnél a foglalt nap kimarad.
-    private func blocked(_ d: Draft, _ book: ScheduleBook) -> Bool {
-        guard d.repeats == .once, let s = d.start else { return false }
-        return book.clash(d.day, barber: d.barber, start: s, length: d.duration, ignoring: d.original?.id) != nil
+    private func action(_ d: Draft) -> String {
+        if d.isNew { return d.isBreak ? "Szünet mentése" : "Tovább" }
+        return d.isMoved ? "Áthelyezés mentése" : "Mentés"
+    }
+    /// Új vendégnél az adatok jönnek, meglévőnél innen menthető az áthelyezés.
+    private func go(_ d: Draft) {
+        if d.isNew, !d.isBreak { return next(d) }
+        guard d.isMoved, !d.isBreak else { return save(d) }
+        let who = model.config?.barber(d.barber)?.name ?? ""
+        question = Question(title: "Áthelyezed?", message: "\(d.name) új időpontja: \(d.day.long()) \(Clock.text(d.start ?? 0)), \(who).",
+            answers: d.email.trimmed.isEmpty ? [.init(label: "Áthelyezem") { save(d, mail: false) }]
+                : [.init(label: "Igen, és kapjon e-mailt") { save(d, mail: true) }, .init(label: "Igen, e-mail nélkül") { save(d, mail: false) }])
+    }
+    private func leave(_ d: Draft) {
+        func drop() { withAnimation(.smooth(duration: 0.28)) { model.placing = nil } }
+        guard d.isNew, !d.isBreak, !(d.name + d.phone + d.email + d.note).trimmed.isEmpty else { return drop() }
+        question = Question(title: "Elveted a foglalást?", message: "Amit eddig beírtál, elveszik.", answers: [.init(label: "Elvetem", role: .destructive) { drop() }])
     }
 
     private func top(_ d: Draft, _ c: Config) -> some View {
@@ -49,7 +64,7 @@ struct PlacePanel: View {
             } else {
                 Text(d.original?.title ?? "").font(.head(21)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { withAnimation(.smooth(duration: 0.28)) { model.placing = nil } } label: {
+            Button { leave(d) } label: {
                 Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.fg2).frame(width: 44, height: 44).background(Theme.card2, in: .circle)
             }
             .accessibilityLabel("Mégse")
@@ -124,8 +139,8 @@ struct PlacePanel: View {
         .buttonStyle(.plain).buttonRepeatBehavior(.enabled).accessibilityLabel(label)
     }
 
-    private func save(_ d: Draft) {
+    private func save(_ d: Draft, mail: Bool? = nil) {
         busy = true
-        Task { defer { busy = false }; await model.attempt { try await model.commit(d) } }
+        Task { defer { busy = false }; await model.attempt { try await model.commit(d, mail: mail) } }
     }
 }

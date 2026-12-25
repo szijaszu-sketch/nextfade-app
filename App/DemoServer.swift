@@ -12,6 +12,7 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
 
     static func api() -> API {
         let args = ProcessInfo.processInfo.arguments
+        Now.fixed = Day("2026-12-08").date.addingTimeInterval(-8400)       // kedd, 9:40
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "")
         Cache.clear()
         signedIn = !args.contains("-login")
@@ -130,7 +131,7 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
         case ("feed", _):
             let f = ISO8601DateFormatter()
             return (200, ["events": bookings.filter { !["break", "extra"].contains($0["serviceId"] as? String) }.suffix(9).enumerated().map { i, b in
-                ["kind": i == 3 ? "cancelled" : "new", "at": f.string(from: Date(timeIntervalSinceNow: Double(-i) * 9000 - 600)), "booking": b] as [String: Any] }])
+                ["kind": i == 3 ? "cancelled" : "new", "at": f.string(from: Now.date.addingTimeInterval(Double(-i) * 9000 - 600)), "booking": b] as [String: Any] }])
         case ("devices", _): return (200, ["devices": [["id": 1, "label": "iPhone · Next Fade app", "lastSeen": "", "current": true] as [String: Any]]])
         case ("gcal", "GET"): return (200, ["connected": true])
         case ("gcal", _): return (200, ["status": ["connected": true]])

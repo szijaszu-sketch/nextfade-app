@@ -11,7 +11,7 @@ enum Theme {
     static let fg2 = Color(hex: 0x50505A)
     static let line = Color(hex: 0xDEDEE0)
     /// A naptár vonalai: óra, fél óra, negyedóra.
-    static let hour = Color(hex: 0xB9B9C3), half = Color(hex: 0xD3D3DB), quarter = Color(hex: 0xE4E4EA)
+    static let hour = Color(hex: 0xA6A6B2), half = Color(hex: 0xC4C4CE), quarter = Color(hex: 0xD6D6DE)
     static let clash = Color(hex: 0xD6152F)
     static let red = Color(hex: 0xC4142B)
     static let ok = Color(hex: 0x0B7A53)
@@ -84,6 +84,8 @@ extension View {
             Button("Mégse", role: .cancel) {}
         } message: { v in Text(v.message) }
     }
+    /// A lapok fölött is látszódjon az üzenet, különben a hiba a lap mögé kerülne.
+    func toasting() -> some View { overlay(alignment: .bottom) { ToastView() } }
     /// Egységes lista; a kártyás oldalak háttere halvány szürke, hogy a kártyák elváljanak.
     func pageStyle(cards: Bool = false) -> some View {
         font(.text(17)).scrollContentBackground(.hidden).background(cards ? Theme.bg2 : Theme.bg)

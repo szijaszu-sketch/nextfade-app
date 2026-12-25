@@ -23,31 +23,55 @@ struct EditView: View {
     var body: some View {
         NavigationStack {
             if let config = model.config, let book = model.book {
-                Form {
-                    if !draft.isBreak { guest }
-                    when(config, book)
-                    if !draft.isBreak { service(config) }
-                    if draft.isBreak { Section { length }.listRowBackground(Theme.card2) } else { extras }
-                    if !draft.isNew {
-                        Section { Button("Törlés", role: .destructive) { askDelete() }.foregroundStyle(Theme.red) }.listRowBackground(Theme.card2)
-                    }
-                }
-                .font(.text(17)).scrollContentBackground(.hidden).background(Theme.card)
-                .scrollDismissesKeyboard(.interactively)
-                .navigationTitle(draft.isNew ? "Új foglalás" : draft.isBreak ? "Szünet" : "Módosítás").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
-                .safeAreaInset(edge: .bottom) { footer }
-                .task(id: draft.day) { await model.ensure(month: draft.day.month) }
-                .task(id: draft.name) { await suggest() }
-                .task { if draft.isNew, draft.name.isEmpty { try? await Task.sleep(for: .milliseconds(450)); nameFocused = true } }
+                form(config, book)
+                    .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                    .toolbar { bar }
+                    .safeAreaInset(edge: .bottom) { footer(book) }
+                    .task(id: draft.day) { await model.ensure(month: draft.day.month) }
+                    .task(id: draft.name) { await suggest() }
+                    .task { await focusName() }
             }
         }
         .presentationBackground(Theme.card)
         .interactiveDismissDisabled(busy)
         .asking($question)
         .sensoryFeedback(.error, trigger: error) { _, e in e != nil }
+        .toasting()
         // Lehúzva a naptárba térsz vissza, és amit beírtál, megmarad.
-        .onDisappear { if model.placing?.id == draft.id { model.placing = draft } }
+        .onChange(of: draft) { _, d in if model.placing?.id == d.id { model.placing = d } }
+    }
+
+    private var title: String { draft.isNew ? "Új foglalás" : draft.isBreak ? "Szünet" : "Módosítás" }
+
+    private func form(_ config: Config, _ book: ScheduleBook) -> some View {
+        Form {
+            if !draft.isBreak { guest }
+            when(config, book)
+            if !draft.isBreak { service(config) }
+            if draft.isBreak { Section { length }.listRowBackground(Theme.card2) } else { extras }
+            if !draft.isNew {
+                Section { Button("Törlés", role: .destructive) { askDelete() }.foregroundStyle(Theme.red) }.listRowBackground(Theme.card2)
+            }
+        }
+        .font(.text(17)).scrollContentBackground(.hidden).background(Theme.card)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// Felvételkor ez a második lépés: a vissza a naptárhoz visz, nem dobja el az adatokat.
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        if draft.isNew, model.placing != nil {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { dismiss() } label: { Image(systemName: "chevron.left").fontWeight(.semibold) }
+                    .tint(Theme.fg).accessibilityLabel("Vissza a naptárhoz")
+            }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
+        }
+    }
+    private func focusName() async {
+        guard draft.isNew, draft.name.isEmpty else { return }
+        try? await Task.sleep(for: .milliseconds(450))
+        nameFocused = true
     }
 
     private var guest: some View {
@@ -119,10 +143,6 @@ struct EditView: View {
         Section {
             DisclosureGroup("Hossz, ár, e-mail, megjegyzés", isExpanded: $more) {
                 length
-                DatePicker("Pontos kezdés", selection: Binding(
-                    get: { HU.calendar.date(byAdding: .minute, value: (draft.start ?? 0) - 720, to: draft.day.date) ?? draft.day.date },
-                    set: { draft.start = Clock.now($0) }), displayedComponents: .hourAndMinute)
-                    .environment(\.locale, Locale(identifier: "hu_HU")).environment(\.calendar, HU.calendar).environment(\.timeZone, HU.zone)
                 LabeledContent("Ár (Ft)") {
                     TextField("0", value: Binding(get: { draft.price }, set: { if $0 != draft.price { draft.set(price: $0) } }), format: .number.grouping(.never))
                         .keyboardType(.numberPad).multilineTextAlignment(.trailing)
@@ -135,11 +155,11 @@ struct EditView: View {
         .listRowBackground(Theme.card2)
     }
 
-    private var footer: some View {
+    private func footer(_ book: ScheduleBook) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let error { Text(error).font(.text(15)).foregroundStyle(Theme.red).frame(maxWidth: .infinity, alignment: .leading) }
             Button(busy ? "Mentés…" : draft.isNew ? "Foglalás mentése" : "Mentés") { trySave() }
-                .buttonStyle(MainButton()).disabled(busy)
+                .buttonStyle(MainButton()).disabled(busy || draft.isBlocked(book))
         }
         .padding(.horizontal, 20).padding(.vertical, 10).background(Theme.card)
     }

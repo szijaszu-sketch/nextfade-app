@@ -45,6 +45,8 @@ final class API: @unchecked Sendable {
         if method == "PATCH" || method == "DELETE" { r.setValue(method, forHTTPHeaderField: "X-HTTP-Method-Override") }
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         if method != "GET" {
+            // A mentett adatokkal indult app is írhat rögtön: a kódot előbb elkéri.
+            if csrf.isEmpty, path != "/login" { _ = try await resume() }
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.setValue(csrf, forHTTPHeaderField: "X-CSRF-Token")
             r.httpBody = try JSONSerialization.data(withJSONObject: body ?? [:])

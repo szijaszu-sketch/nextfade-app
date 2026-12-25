@@ -5,28 +5,13 @@ on:
 permissions: { contents: write }
 concurrency: { group: app, cancel-in-progress: true }
 jobs:
-  proba:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen
-      - name: Tesztek szimulátoron
-        run: |
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
-          set -o pipefail
-          xcodebuild test -project NextFade.xcodeproj -scheme NextFade -destination "id=$ID" -resultBundlePath build/r.xcresult -parallel-testing-enabled YES 2>&1 | tee build/test.log | grep -E "error:|warning: .*swift|Test Case|\*\*|Executed" || { tail -60 build/test.log; exit 1; }
-      - if: always()
-        run: xcrun xcresulttool export attachments --path build/r.xcresult --output-path build/kepek || true
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: kepernyokepek, path: build/kepek }
+  # Egy gépen fut a fordítás és a próba, mert macOS-gépre néha sokat kell várni.
   app:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen
+      - uses: actions/checkout@v5
+      - run: brew install xcodegen && xcodegen && mkdir -p build
       - name: Fordítás iPhone-ra, aláírás nélkül
         run: |
           set -o pipefail
@@ -35,13 +20,23 @@ jobs:
           mkdir -p out/Payload && cp -R build/dd/Build/Products/Release-iphoneos/NextFade.app out/Payload/
           (cd out && zip -qry NextFade.ipa Payload && rm -r Payload)
           python3 eszkozok/forras.py "$V" "${{ github.repository }}" out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: NextFade-ipa, path: out }
+      - name: Tesztek szimulátoron
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          xcodebuild test -project NextFade.xcodeproj -scheme NextFade -destination "id=$ID" -resultBundlePath build/r.xcresult 2>&1 | tee build/test.log | grep -E "error:|warning: .*swift|Test Case|\*\*|Executed" || { tail -60 build/test.log; exit 1; }
+      - if: always()
+        run: xcrun xcresulttool export attachments --path build/r.xcresult --output-path build/kepek || true
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: kepernyokepek, path: build/kepek }
   kiadas:
-    needs: [proba, app]
+    needs: app
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { name: NextFade-ipa, path: out }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release create "v1.0.${{ github.run_number }}" out/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Next Fade 1.0.${{ github.run_number }}" --latest

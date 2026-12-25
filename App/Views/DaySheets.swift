@@ -55,9 +55,11 @@ struct DayMenu: View {
     var body: some View {
         @Bindable var model = model
         let d = model.day, closed = model.book?.isClosed(d) == true
+        let guests = (model.book?.bookings(d) ?? []).filter { model.shown.contains($0.barber) && $0.isLive && $0.isGuest }
         NavigationStack {
             Form {
                 Section {
+                    if !guests.isEmpty { LabeledContent("Várható bevétel", value: Money.text(guests.reduce(0) { $0 + $1.price })) }
                     ForEach(model.barbers) { b in
                         let h = closed ? nil : model.book?.hours(d, b.id)
                         LabeledContent(b.name) {

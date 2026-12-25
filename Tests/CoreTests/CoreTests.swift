@@ -103,4 +103,12 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Repeat.week1.days(from: Day("2026-12-17")).map(\.key), ["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"])
         XCTAssertEqual(Repeat.weekly4.days(from: mon).last?.key, "2027-01-04"); XCTAssertEqual(Repeat.once.days(from: mon), [mon])
     }
+    func testClosedDayAndClashBlockSaving() {
+        var d = Draft(day: mon, barber: "lilla", start: 600, config: c)
+        let shut = book([], blocked: #"{"dates":["2026-12-14"],"slots":{}}"#), busy = book([booking("A", "10:00", 45)])
+        XCTAssertTrue(d.isBlocked(shut)); XCTAssertEqual(d.warning(shut, today: past, now: 0), "Ez a nap le van zárva. Előbb nyisd meg.")
+        XCTAssertTrue(d.isBlocked(busy)); XCTAssertFalse(d.isBlocked(book([])))
+        d.start = 1200; XCTAssertFalse(d.isBlocked(busy)); XCTAssertNotNil(d.warning(busy, today: past, now: 0))       // munkaidőn kívül: szól, de menthető
+        d.start = 600; d.repeats = .week1; XCTAssertFalse(d.isBlocked(busy))
+    }
 }

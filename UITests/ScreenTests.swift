@@ -17,14 +17,25 @@ final class ScreenTests: XCTestCase {
     @discardableResult private func see(_ e: XCUIElement, _ file: StaticString = #filePath, _ line: UInt = #line) -> XCUIElement {
         XCTAssertTrue(e.waitForExistence(timeout: 12), "Nem látszik: \(e)", file: file, line: line); return e
     }
-    private func text(_ part: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
-    private func card() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", "^\\d\\d:\\d\\d, (Minta|Próba|Teszt|Példa).*")).firstMatch }
+    /// A képernyőn látszó első találat. A naptár a szomszéd napokat is előkészíti, azok nem számítanak.
+    private func shown(_ format: String, _ arg: String, in q: XCUIElementQuery? = nil) -> XCUIElement {
+        let all = (q ?? app.descendants(matching: .any)).matching(NSPredicate(format: format, arg)), end = Date().addingTimeInterval(12)
+        repeat {
+            for e in all.allElementsBoundByIndex where e.exists && e.isHittable { return e }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < end
+        return all.firstMatch
+    }
+    private func text(_ part: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
+    /// A fő gombok nagybetűsek, ezért a kis- és nagybetű nem számít.
+    private func button(_ label: String) -> XCUIElement { shown("label ==[c] %@", label, in: app.buttons) }
+    private func card() -> XCUIElement { shown("label MATCHES %@", "^\\d\\d:\\d\\d, (Minta|Próba|Teszt|Példa).*") }
 
     func testCalendar() {
         launch(); see(card()); shot("01-naptar")
-        app.swipeLeft(); see(app.buttons["Ma"]); shot("02-kovetkezo-nap")
-        app.buttons["Ma"].tap(); app.buttons["Lilla"].firstMatch.tap(); shot("03-csak-lilla")
-        app.buttons["A nap beállításai"].tap(); see(text("Zárva ezen a napon")); shot("04-nap-beallitasai")
+        app.swipeLeft(); see(button("Ma")); shot("02-kovetkezo-nap")
+        button("Ma").tap(); button("Lilla").tap(); shot("03-csak-lilla")
+        button("A nap beállításai").tap(); see(text("Zárva ezen a napon")); shot("04-nap-beallitasai")
     }
     func testBooking() {
         launch(); see(card()).tap(); see(text("Időtartam")); shot("05-foglalas")
@@ -32,37 +43,44 @@ final class ScreenTests: XCTestCase {
     private var chosen: XCUIElement { text("A választott időpont") }
 
     func testNewBooking() {
-        launch(); see(app.buttons["Új foglalás"]).tap()
+        launch(); see(button("Új foglalás")).tap()
         see(chosen); shot("06-idopont-valasztasa")
         let first = chosen.label
-        app.buttons["Későbbi időpont"].tap(); XCTAssertNotEqual(first, see(chosen).label)
+        button("Későbbi időpont").tap(); XCTAssertNotEqual(first, see(chosen).label)
         let second = chosen.label, grip = chosen.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
         grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(.init(dx: 0, dy: 70)), withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertNotEqual(second, see(chosen).label); shot("07-huzas-utan")
-        app.buttons["Tovább"].tap()
+        button("Tovább").tap()
         let name = see(app.textFields["Vendég neve"]); shot("08-vendeg-adatai")
-        app.buttons["Foglalás mentése"].tap(); see(text("Írd be a vendég nevét."))
+        button("Foglalás mentése").tap(); see(text("Írd be a vendég nevét."))
         name.tap(); name.typeText("Proba Uj\n")
-        app.buttons["Foglalás mentése"].tap(); see(text("Felvéve")); shot("09-felveve")
+        button("Foglalás mentése").tap(); see(text("Felvéve")); shot("09-felveve")
         XCTAssertFalse(chosen.exists)
     }
     func testTapPlacesAndBreak() {
-        launch(); see(app.buttons["Új foglalás"]).tap(); see(chosen)
-        app.buttons["Szünet"].firstMatch.tap(); see(app.buttons["Szünet mentése"]); shot("10-szunet")
-        app.buttons["Hosszabb"].tap(); app.buttons["Szünet mentése"].tap(); see(text("Felvéve"))
-        see(app.buttons["Új foglalás"]).tap(); see(chosen); app.buttons["Mégse"].tap(); see(app.buttons["Új foglalás"]); XCTAssertFalse(chosen.exists)
+        launch(); see(button("Új foglalás")).tap(); see(chosen)
+        button("Szünet").tap(); see(button("Szünet mentése")); shot("10-szunet")
+        button("Hosszabb").tap(); button("Szünet mentése").tap(); see(text("Felvéve"))
+        see(button("Új foglalás")).tap(); see(chosen); button("Mégse").tap(); see(button("Új foglalás")); XCTAssertFalse(chosen.exists)
+    }
+    func testClosedDayAndDiscard() {
+        launch(); see(button("Új foglalás")).tap(); see(chosen); button("Tovább").tap()
+        let name = see(app.textFields["Vendég neve"]); name.tap(); name.typeText("Proba Uj"); button("Vissza a naptárhoz").tap()
+        see(button("Mégse")).tap(); see(text("Elveted a foglalást?")); shot("18-elvetes"); app.alerts.buttons["Elvetem"].tap(); see(button("Új foglalás"))
+        button("A nap beállításai").tap(); see(text("Várható bevétel")); app.switches.firstMatch.switches.firstMatch.tap(); see(app.alerts.buttons["Lezárom"]).tap(); see(text("A nap lezárva"))
+        button("Bezárás").tap(); shot("19-lezart-nap")
     }
     func testExtra() {
-        launch(); let x = see(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Ráhagyás, 15 perc")).firstMatch)
-        x.tap(); see(app.buttons["30 perc ráhagyás"]); shot("11-rahagyas")
-        app.buttons["30 perc ráhagyás"].tap(); see(text("Ráhagyás: 30 perc")); XCTAssertTrue(app.buttons["30 perc ráhagyás"].isSelected)
+        launch(); let x = see(shown("label CONTAINS %@", "Ráhagyás, 15 perc"))
+        x.tap(); see(button("30 perc ráhagyás")); shot("11-rahagyas")
+        button("30 perc ráhagyás").tap(); see(text("Ráhagyás: 30 perc")); XCTAssertTrue(button("30 perc ráhagyás").isSelected)
     }
     func testDragMovesBooking() {
-        launch(); let c = see(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Szünet, 30 perc")).firstMatch)
+        launch(); let c = see(shown("label CONTAINS %@", "Szünet, 30 perc"))
         let before = c.label, from = c.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3))
         from.press(forDuration: 0.7, thenDragTo: from.withOffset(.init(dx: 0, dy: 44)), withVelocity: .slow, thenHoldForDuration: 0.3)
         see(text("Áthelyezve")); shot("12-athelyezes-utan")
-        XCTAssertNotEqual(before, c.label)
+        XCTAssertTrue(before.hasPrefix("12:30")); see(shown("label CONTAINS %@", "13:00, Szünet"))
     }
     func testListsAndSettings() {
         launch(); see(card())

@@ -32,7 +32,7 @@ enum Repeat: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Szerkesztés alatt álló foglalás vagy szünet.
-struct Draft: Sendable, Identifiable {
+struct Draft: Sendable, Identifiable, Equatable {
     var id: String { clientRef }
     let original: Booking?
     var name = "", phone = "", email = "", note = ""
@@ -98,10 +98,16 @@ struct Draft: Sendable, Identifiable {
         if start == nil { return "Válassz kezdési időpontot." }
         return nil
     }
-    /// Figyelmeztetés: ezekkel együtt is menthető, kivéve az ütközést, azt a szerver elutasítja.
+    /// Foglalt helyre és lezárt napra a szerver sem enged menteni. Ismétlődő szünetnél az ilyen nap kimarad.
+    func isBlocked(_ s: ScheduleBook) -> Bool {
+        guard repeats == .once, let start else { return false }
+        return s.isClosed(day) || s.clash(day, barber: barber, start: start, length: duration, ignoring: original?.id) != nil
+    }
+    /// Figyelmeztetés; hogy menthető-e, azt az isBlocked mondja meg.
     func warning(_ s: ScheduleBook, today: Day = .today, now: Int = Clock.now()) -> String? {
         guard let start else { return nil }
         if let c = s.clash(day, barber: barber, start: start, length: duration, ignoring: original?.id) { return "Ekkor már foglalt: \(c.time) \(c.name)" }
+        if s.isClosed(day) { return "Ez a nap le van zárva. Előbb nyisd meg." }
         guard let h = s.hours(day, barber), start >= h.lowerBound, start + duration <= h.upperBound else { return "Munkaidőn kívül van. Így is felveheted." }
         if day < today || (day == today && start < now) { return "Ez az időpont már elmúlt. Így is felveheted." }
         return nil
