@@ -26,6 +26,10 @@ struct CalendarView: View {
                         .font(.text(14)).frame(maxWidth: .infinity).padding(.vertical, 8).background(Theme.warn.opacity(0.18))
                 }
                 if let b = model.unsynced.first { notice(b) }
+                if let d = Watcher.expires, Expiry.isNear(d) {
+                    Text("Az app eddig működik: \(Expiry.text(d)). Csatlakoztasd a géphez, és telepítsd újra.")
+                        .font(.text(14)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8).background(Theme.warn.opacity(0.18))
+                }
                 header
                 WeekStrip()
                 filter

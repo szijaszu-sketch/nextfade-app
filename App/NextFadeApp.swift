@@ -18,7 +18,7 @@ struct NextFadeApp: App {
                 .environment(model)
                 .tint(Theme.fg)
                 .preferredColorScheme(.light)
-                .task { await model.start() }
+                .task { Watcher.planExpiry(); await model.start() }
                 .task(id: phase) { if phase == .active { await model.keepFresh() } }
                 .onChange(of: phase) { _, p in if p == .background { Watcher.schedule() } }
         }

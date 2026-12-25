@@ -111,4 +111,13 @@ final class CoreTests: XCTestCase {
         d.start = 1200; XCTAssertFalse(d.isBlocked(busy)); XCTAssertNotNil(d.warning(busy, today: past, now: 0))       // munkaidőn kívül: szól, de menthető
         d.start = 600; d.repeats = .week1; XCTAssertFalse(d.isBlocked(busy))
     }
+    func testExpiry() {
+        let xml = #"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>ExpirationDate</key><date>2026-12-31T13:05:00Z</date></dict></plist>"#
+        let d = Expiry.date(in: Data([0x30, 0x82, 0xFF]) + Data(xml.utf8) + Data([0, 1, 2]))
+        XCTAssertNotNil(d); XCTAssertNil(Expiry.date(in: Data([1, 2, 3])))
+        guard let d else { return }
+        XCTAssertEqual(Expiry.text(d, today: Day("2026-12-30")), "Holnap, csütörtök, dec. 31., 14:05")
+        XCTAssertTrue(Expiry.isNear(d, now: d.addingTimeInterval(-47 * 3600))); XCTAssertFalse(Expiry.isNear(d, now: d.addingTimeInterval(-49 * 3600)))
+        let r = Expiry.remindAt(d); XCTAssertEqual(Day(date: r).key, "2026-12-30"); XCTAssertEqual(Clock.now(r), 18 * 60)
+    }
 }

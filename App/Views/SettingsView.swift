@@ -58,7 +58,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink("Jelszó megváltoztatása") { PasswordView() }
                     Button("Kilépés", role: .destructive) { question = Question(title: "Kilépsz?", message: "Ezen a telefonon újra be kell majd lépni.", answers: [.init(label: "Kilépek", role: .destructive) { Task { await model.logout() } }]) }.foregroundStyle(Theme.red)
-                } footer: { Text("Next Fade \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.text(14)) }
+                } footer: { Text(about).font(.text(14)) }
                 .listRowBackground(Theme.card)
             }
             .pageStyle(cards: true).foregroundStyle(Theme.fg)
@@ -66,6 +66,11 @@ struct SettingsView: View {
             .task { devices = (try? await model.api.devices()) ?? []; sync = try? await model.api.syncStatus(); rules = (try? await model.api.rules()) ?? [] }
             .asking($question)
         }
+    }
+    private var about: String {
+        let v = "Next Fade " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+        guard let d = Watcher.expires else { return v }
+        return v + "\nEddig működik: \(Expiry.text(d)). Előtte telepítsd újra a gépről, a foglalások megmaradnak."
     }
     private func setNotify(_ on: Bool) {
         guard on else { model.prefs.notify = false; return }

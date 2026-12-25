@@ -26,7 +26,7 @@ struct BookingView: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
             .safeAreaInset(edge: .bottom) { if !booking.locked { footer } }
         }
-        .presentationDetents(booking.isExtra ? [.height(390)] : booking.isBreak ? [.height(260)] : [.medium, .large])
+        .presentationDetents(booking.isExtra ? [.height(330), .large] : booking.isBreak ? [.height(260)] : [.medium, .large])
         .presentationBackground(Theme.card)
         .overlay(alignment: .bottom) { ToastView() }
         .asking($question)

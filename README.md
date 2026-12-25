@@ -5,6 +5,8 @@ A Next Fade fodrászszalon időpontkezelő appja a szalon munkatársainak (Swift
 - `Core/` – adatok, naptárszabályok, szerverkapcsolat (Linuxon is tesztelhető: `swift test`)
 - `App/` – képernyők
 - `UITests/` – végigkattintás próbaadatokkal, képernyőképekkel
-- `.github/workflows/app.yml` – minden feltöltésnél tesztel, fordít, és kiadja az aláíratlan `NextFade.ipa` fájlt és a SideStore frissítési forrását (`apps.json`)
+- `.github/workflows/app.yml` – minden feltöltésnél tesztel, fordít, és kiadja az aláíratlan `NextFade.ipa` fájlt
+
+Telepítés: iloader (iloader.app) → „IPA importálása”, ingyenes Apple ID-val. Az aláírás 7 napig él, az app a lejárat előtt figyelmeztet (`Core/Expiry.swift`).
 
 A `Core/Schedule.swift` szabályai csak előrejelzések, a foglalásokról mindig a szerver dönt.

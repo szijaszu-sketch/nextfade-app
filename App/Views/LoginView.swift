@@ -64,7 +64,7 @@ struct WhoView: View {
             Spacer(minLength: 0)
         }
         .font(.text(17)).padding(.horizontal, 22)
-        .presentationDetents([.height(400)]).presentationBackground(Theme.card)
+        .presentationDetents([.height(350), .large]).presentationBackground(Theme.card)
         .onDisappear { if model.prefs.me == nil { model.prefs.me = "both" } }
     }
     private func pick(_ id: String) {

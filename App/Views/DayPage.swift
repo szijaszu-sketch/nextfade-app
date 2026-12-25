@@ -140,10 +140,10 @@ struct DayPage: View {
                 offHours(id, w).offset(x: gutter + CGFloat(i) * w)
             }
             lines
+            if day == .today { nowLine }        // a kártyák mögött, hogy ne húzza át a nevet
             ForEach(Array(model.shown.enumerated()), id: \.element) { i, id in
                 column(id, w).offset(x: gutter + CGFloat(i) * w)
             }
-            if day == .today { nowLine }
             if let p = block, let s = p.start, let i = model.shown.firstIndex(of: p.barber) {
                 placed(p, w).offset(x: gutter + CGFloat(i) * w, y: y(s)).transition(.scale(scale: 0.9).combined(with: .opacity))
             }

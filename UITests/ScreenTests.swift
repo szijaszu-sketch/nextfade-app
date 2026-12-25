@@ -85,8 +85,13 @@ final class ScreenTests: XCTestCase {
     func testListsAndSettings() {
         launch(); see(card())
         app.tabBars.buttons["Keresés"].tap(); let f = see(app.searchFields.firstMatch); f.tap(); f.typeText("Minta"); see(text("Minta Áron")); shot("13-kereses")
+        f.typeText("\n"); XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))        // a billentyűzet eltakarja a menüt
         app.tabBars.buttons["Események"].tap(); see(text("Foglalt")); shot("14-esemenyek")
         app.tabBars.buttons["Beállítás"].tap(); see(text("Kié ez a telefon?")); shot("15-beallitasok")
+    }
+    func testExpiryNotice() {
+        launch("-lejar"); see(card()); see(text("Az app eddig működik")); shot("20-lejarat")
+        app.tabBars.buttons["Beállítás"].tap(); see(text("Kié ez a telefon?")); app.swipeUp(); app.swipeUp(); see(text("Előtte telepítsd újra")); shot("21-beallitasok-alja")
     }
     func testLogin() {
         launch("-login"); let u = see(app.textFields["Felhasználónév"]); shot("16-belepes")
