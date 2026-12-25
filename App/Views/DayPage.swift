@@ -153,51 +153,78 @@ struct DayPage: View {
         return ZStack(alignment: .topLeading) {
             Canvas { g, size in
                 for m in stride(from: f.lowerBound, through: f.upperBound, by: 15) {
-                    let at = y(m) + 8, part = m % 60
-                    var p = Path(); p.move(to: CGPoint(x: part == 0 ? gutter - 4 : gutter, y: at)); p.addLine(to: CGPoint(x: size.width, y: at))
-                    g.stroke(p, with: .color(part == 0 ? Theme.hour : part == 30 ? Theme.half : Theme.quarter), lineWidth: 1)
+                    let at: CGFloat = y(m) + 8
+                    let part = m % 60
+                    let from: CGFloat = part == 0 ? gutter - 4 : gutter
+                    let color: Color = part == 0 ? Theme.hour : (part == 30 ? Theme.half : Theme.quarter)
+                    var p = Path()
+                    p.move(to: CGPoint(x: from, y: at))
+                    p.addLine(to: CGPoint(x: size.width, y: at))
+                    g.stroke(p, with: .color(color), lineWidth: 1)
                 }
             }
             .frame(height: y(f.upperBound) + 16).offset(y: -8)
-            ForEach(Array(stride(from: f.lowerBound, through: f.upperBound, by: 15)).filter { $0 % 60 == 0 || $0 % 60 == 30 || fine }, id: \.self) { m in
-                Text(m % 60 == 0 ? "\(m / 60):00" : ":\(m % 60)").font(.text(m % 60 == 0 ? 13 : 11, bold: m % 60 == 0))
-                    .foregroundStyle(m % 60 == 0 ? Theme.fg : Theme.fg2).monospacedDigit()
-                    .frame(width: gutter - 8, height: 16, alignment: .trailing).offset(y: y(m) - 8)
-            }
+            ForEach(labels(f, fine), id: \.self) { m in hourLabel(m) }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func labels(_ f: Range<Int>, _ fine: Bool) -> [Int] {
+        let step = fine ? 15 : 30
+        return Array(stride(from: f.lowerBound, through: f.upperBound, by: step))
+    }
+    private func hourLabel(_ m: Int) -> some View {
+        let whole = m % 60 == 0
+        let text: String = whole ? "\(m / 60):00" : ":\(m % 60)"
+        let font: Font = whole ? .text(13, bold: true) : .text(11)
+        let color: Color = whole ? Theme.fg : Theme.fg2
+        return Text(text).font(font).foregroundStyle(color).monospacedDigit()
+            .frame(width: gutter - 8, height: 16, alignment: .trailing)
+            .offset(y: y(m) - 8)
     }
 
     /// A naptárban húzható, felvétel alatt álló időpont.
     private func placed(_ p: Draft, _ w: CGFloat) -> some View {
         let s = p.start ?? 0, h = max(quarter, CGFloat(p.duration) / 15 * quarter) - 2
         let hit = book?.clash(day, barber: p.barber, start: s, length: p.duration, ignoring: p.original?.id) != nil
+        let pulled = pull != nil
+        return placedLabel(p, height: h, hit: hit)
+            .frame(width: w - 6, height: h, alignment: h > 40 ? .topLeading : .leading)
+            .background(hit ? Theme.clash : Theme.fg, in: .rect(cornerRadius: 10))
+            .overlay(alignment: .bottom) { if h > 56 { Capsule().fill(.white.opacity(0.45)).frame(width: 30, height: 4).padding(.bottom, 6) } }
+            .shadow(color: .black.opacity(pulled ? 0.38 : 0.22), radius: pulled ? 18 : 9, y: pulled ? 10 : 4)
+            .scaleEffect(pulled ? 1.025 : 1)
+            .animation(.snappy(duration: 0.18), value: s)
+            .animation(.snappy(duration: 0.18), value: p.barber)
+            .animation(.spring(duration: 0.3, bounce: 0.3), value: pulled)
+            .contentShape(.rect)
+            .highPriorityGesture(pulling(s, w))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("A választott időpont: \(Clock.text(s))–\(Clock.text(s + p.duration))")
+        .accessibilityAdjustableAction { model.stepPlacing(forward: $0 == .increment) }
+    }
+    private func placedLabel(_ p: Draft, height h: CGFloat, hit: Bool) -> some View {
+        let s = p.start ?? 0
+        let who: String = hit ? "Itt foglalt" : p.isBreak ? "Szünet" : p.name.trimmed.isEmpty ? "Új vendég" : p.name
         return VStack(alignment: .leading, spacing: 1) {
-            Text("\(Clock.text(s))–\(Clock.text(s + p.duration))").font(.text(15, bold: true)).monospacedDigit()
-            if h > 40 { Text(hit ? "Itt foglalt" : p.isBreak ? "Szünet" : p.name.trimmed.isEmpty ? "Új vendég" : p.name).font(.text(14)).opacity(0.8) }
+            Text(Clock.text(s) + "–" + Clock.text(s + p.duration)).font(.text(15, bold: true)).monospacedDigit()
+            if h > 40 { Text(who).font(.text(14)).opacity(0.8) }
         }
-        .lineLimit(1).minimumScaleFactor(0.75)
+        .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.white)
         .padding(.horizontal, 10).padding(.vertical, h > 40 ? 6 : 0)
-        .frame(width: w - 6, height: h, alignment: h > 40 ? .topLeading : .leading)
-        .foregroundStyle(.white)
-        .background(hit ? Theme.clash : Theme.fg, in: .rect(cornerRadius: 10))
-        .overlay(alignment: .bottom) { if h > 56 { Capsule().fill(.white.opacity(0.45)).frame(width: 30, height: 4).padding(.bottom, 6) } }
-        .shadow(color: .black.opacity(pull == nil ? 0.22 : 0.38), radius: pull == nil ? 9 : 18, y: pull == nil ? 4 : 10)
-        .scaleEffect(pull == nil ? 1 : 1.025)
-        .animation(.snappy(duration: 0.18), value: s)
-        .animation(.snappy(duration: 0.18), value: p.barber)
-        .animation(.spring(duration: 0.3, bounce: 0.3), value: pull == nil)
-        .contentShape(.rect)
-        .highPriorityGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
+    }
+    private func pulling(_ s: Int, _ w: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
             .onChanged { g in
                 if pull == nil { pull = Pull(grip: g.startLocation.y - y(s), point: g.location) }
                 pull?.point = g.location
                 follow(w)
             }
-            .onEnded { _ in pull = nil; lastDrag = Date(); model.changePlacing { _ in }; reveal() })
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("A választott időpont: \(Clock.text(s))–\(Clock.text(s + p.duration))")
-        .accessibilityAdjustableAction { model.stepPlacing(forward: $0 == .increment) }
+            .onEnded { _ in
+                pull = nil; lastDrag = Date()
+                model.changePlacing { _ in }
+                reveal()
+            }
     }
     private func follow(_ w: CGFloat) {
         guard let u = pull, let p = model.placing else { return }
