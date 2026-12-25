@@ -55,6 +55,7 @@ struct MainView: View {
             SettingsView().tabItem { Label("Beállítás", systemImage: "gearshape") }.tag(AppModel.Tab.settings)
         }
         .sensoryFeedback(.selection, trigger: model.tab)
+        .sensoryFeedback(.success, trigger: model.landed) { _, id in id != nil }
         .sheet(isPresented: $model.askWho) { WhoView() }
     }
 }

@@ -28,6 +28,20 @@ struct HoldDrag: UIGestureRecognizerRepresentable {
     }
 }
 
+/// A mentett kártya mozgása: emelkedés, majd rugalmas leérkezés.
+private struct Landing: ViewModifier {
+    var on: Bool
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: .black.opacity(on ? 0.3 : 0), radius: on ? 14 : 0, y: on ? 8 : 0)
+            .scaleEffect(on && !calm ? 1.05 : 1)
+            .animation(on ? .smooth(duration: 0.2) : .spring(duration: 0.45, bounce: 0.4), value: on)
+            .zIndex(on ? 1 : 0)
+    }
+}
+
 struct DayPage: View {
     let day: Day
     @Binding var sheet: CalendarSheet?
@@ -271,6 +285,7 @@ struct DayPage: View {
                 let lane = (w - 3) / CGFloat(p.lanes)
                 EventCard(booking: p.booking, height: height(p.booking))
                     .frame(width: lane - 3, height: height(p.booking))
+                    .modifier(Landing(on: model.landed == p.booking.id))
                     .offset(x: CGFloat(p.lane) * lane, y: y(p.booking.start))
                     .opacity(drag?.booking.id == p.booking.id || model.placing?.original?.id == p.booking.id ? 0.3 : 1)
                     .accessibilityAction { open(p.booking) }

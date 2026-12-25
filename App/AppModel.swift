@@ -42,6 +42,8 @@ final class AppModel {
     var book: ScheduleBook?
     var online = true
     var feed: [FeedEvent] = []
+    /// Az épp mentett foglalás, amíg a naptárban leérkezik.
+    private(set) var landed: String?
     var seenAt = UserDefaults.standard.string(forKey: "seenAt") ?? ""
     var toast: Toast?
     var askWho = false
@@ -213,17 +215,27 @@ final class AppModel {
 
     func show(_ d: Day) { day = d; tab = .calendar }
 
+    /// Mentés után a kártya egy pillanatra megemelkedik, majd leérkezik a helyére.
+    private func land(_ b: Booking) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(320))      // a lap addigra lecsúszik róla
+            landed = b.id
+            try? await Task.sleep(for: .milliseconds(240))
+            if landed == b.id { landed = nil }
+        }
+    }
+
     @discardableResult
     func save(_ id: String, _ patch: [String: Any]) async throws -> Booking {
         do {
             let b = try await api.update(id, patch)
-            book?.put(b)
+            book?.put(b); land(b)
             Task { await resync() }
             return b
         } catch { note(error); throw error }
     }
     func create(_ body: [String: Any]) async throws {
-        do { let b = try await api.create(body); book?.put(b); Task { await resync() } } catch { note(error); throw error }
+        do { let b = try await api.create(body); book?.put(b); land(b); Task { await resync() } } catch { note(error); throw error }
     }
     func delete(_ b: Booking) async throws {
         do { try await api.delete(b.id) } catch { note(error); throw error }
