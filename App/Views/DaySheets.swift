@@ -65,12 +65,15 @@ struct DayMenu: View {
                         LabeledContent(b.name) {
                             HStack(spacing: 12) {
                                 Text(h.map { "\(Clock.text($0.lowerBound))–\(Clock.text($0.upperBound))" } ?? "nem dolgozik")
-                                if model.config?.isManaged(b.id) == false { Button("Módosítás") { sheet = .hours(b.id) }.foregroundStyle(Theme.fg) }
+                                if d >= .today {
+                                    Button("Műszak") { sheet = .shift(b.id) }
+                                        .font(.text(15, bold: true)).foregroundStyle(Theme.fg).padding(.horizontal, 13).frame(height: 36)
+                                        .overlay(Capsule().stroke(Theme.line)).buttonStyle(.borderless)
+                                        .accessibilityLabel("\(b.name) műszakja")
+                                }
                             }
                         }
                     }
-                } footer: {
-                    if model.barbers.contains(where: { model.config?.isManaged($0.id) == true }) { Text("A munkaidőt a Reservióban állítsd, ide pár percen belül átjön.").font(.text(14)) }
                 }
                 .listRowBackground(Theme.card2)
                 Section {
@@ -98,41 +101,5 @@ struct DayMenu: View {
         question = Question(title: "Lezárod a napot?", message: "\(n) foglalás már van erre a napra. Ezek megmaradnak, csak új nem jöhet az oldalunkról.", answers: [
             .init(label: "Lezárom") { Task { await model.setClosed(d, true) } },
         ])
-    }
-}
-
-struct HoursView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let day: Day
-    let barber: String
-    @State private var from = 540
-    @State private var to = 1080
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(day.title) {
-                    Picker("Kezdés", selection: $from) { times }
-                    Picker("Végzés", selection: $to) { times }
-                }
-                .listRowBackground(Theme.card2)
-                Section {
-                    Button("Mentés") { save(["closed": false, "open": Clock.text(from), "close": Clock.text(to)]) }.disabled(from >= to)
-                    Button("Ezen a napon nem dolgozik") { save(["closed": true]) }
-                    Button("Vissza az alap nyitvatartásra") { save(["reset": true]) }
-                }
-                .foregroundStyle(Theme.fg).listRowBackground(Theme.card2)
-            }
-            .font(.text(17)).scrollContentBackground(.hidden).background(Theme.card)
-            .navigationTitle("\(model.config?.barber(barber)?.name ?? "") munkaideje").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
-        }
-        .presentationDetents([.medium]).presentationBackground(Theme.card)
-        .onAppear { if let h = model.book?.hours(day, barber) { from = h.lowerBound; to = h.upperBound } }
-    }
-    private var times: some View { ForEach(Array(stride(from: 0, through: 1440, by: 15)), id: \.self) { Text(Clock.text($0)).tag($0) } }
-    private func save(_ change: [String: Any]) {
-        Task { if await model.attempt({ try await model.api.setHours(day, barber: barber, change) }) { await model.resync(); model.say("Munkaidő mentve"); dismiss() } }
     }
 }

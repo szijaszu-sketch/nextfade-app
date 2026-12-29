@@ -120,8 +120,10 @@ final class API: @unchecked Sendable {
         let times = stride(from: r.lowerBound, to: r.upperBound, by: 15).map(Clock.text)
         try await raw("/blocks", method: "POST", body: ["remove": ["slots": [d.key: times]]])
     }
-    func setHours(_ d: Day, barber: String, _ change: [String: Any]) async throws {
-        try await raw("/schedule", method: "POST", body: change.merging(["date": d.key, "barber": barber]) { a, _ in a })
+    /// A heti beosztás, és hogy egy nap munkaideje miből áll össze.
+    func shifts(_ d: Day = .today) async throws -> ShiftData { try await get("/shifts?from=\(d.key)&to=\(d.key)") }
+    func saveShift(_ barber: String, _ change: [String: Any]) async throws -> ShiftData {
+        try await send("/shifts", "POST", change.merging(["barber": barber]) { a, _ in a })
     }
 
     // MARK: Egyéb

@@ -284,6 +284,14 @@ final class AppModel {
         if let s = d.start, let m = book?.fit(d.day, barber: d.barber, start: s, length: d.duration, ignoring: d.original?.id) { d.start = m }
         placing = d
     }
+    /// Hossz állítása húzással vagy gombbal: a kezdés marad, és a következő foglalásnál megáll.
+    func resizePlacing(to wanted: Int, telling: Bool = true) {
+        guard var d = placing, let s = d.start, let book else { return }
+        let n = book.longest(d.day, barber: d.barber, start: s, wanted: wanted, ignoring: d.original?.id)
+        if telling, n < wanted, n <= d.duration { return say("Ennyi már nem fér be a következő foglalásig.") }
+        guard n != d.duration else { return }
+        d.set(duration: n); placing = d
+    }
     func stepPlacing(forward: Bool) {
         guard let d = placing, let s = d.start else { return }
         if let m = book?.step(d.day, barber: d.barber, start: s, length: d.duration, forward: forward, ignoring: d.original?.id) { placing?.start = m }

@@ -14,6 +14,7 @@ struct PlacePanel: View {
                 top(d, c)
                 if d.isBreak { pause(d) } else { service(d, c) }
                 time(d)
+                if !d.isBreak { HStack(spacing: 14) { Text("Hossz").foregroundStyle(Theme.fg2).frame(maxWidth: .infinity, alignment: .leading); length(d).frame(width: 214) } }
                 if let w = d.warning(book) {
                     Label(w, systemImage: "exclamationmark.triangle.fill").font(.text(15)).foregroundStyle(d.isBlocked(book) ? Theme.red : Theme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,12 +93,7 @@ struct PlacePanel: View {
 
     private func pause(_ d: Draft) -> some View {
         HStack(spacing: 8) {
-            HStack(spacing: 0) {
-                small("minus", "Rövidebb") { model.changePlacing { $0.set(duration: d.duration - 15) } }.disabled(d.duration <= 15)
-                Text(Clock.length(d.duration)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-                small("plus", "Hosszabb") { model.changePlacing { $0.set(duration: d.duration + 15) } }
-            }
-            .background(Theme.card2, in: .rect(cornerRadius: 13))
+            length(d)
             if d.isNew {
                 Menu {
                     Picker("Ismétlés", selection: Binding(get: { d.repeats }, set: { model.placing?.repeats = $0 })) { ForEach(Repeat.allCases) { Text($0.label).tag($0) } }
@@ -105,6 +101,16 @@ struct PlacePanel: View {
             }
         }
         .buttonStyle(.plain)
+    }
+    private func length(_ d: Draft) -> some View {
+        HStack(spacing: 0) {
+            small("minus", "Rövidebb") { model.resizePlacing(to: d.duration - 15) }.disabled(d.duration <= 15)
+            Text(Clock.length(d.duration)).monospacedDigit().contentTransition(.numericText(value: Double(d.duration)))
+                .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity).animation(.snappy(duration: 0.2), value: d.duration)
+            small("plus", "Hosszabb") { model.resizePlacing(to: d.duration + 15) }
+        }
+        .buttonStyle(.plain).buttonRepeatBehavior(.enabled)
+        .background(Theme.card2, in: .rect(cornerRadius: 13))
     }
     private func pill(_ text: String, _ icon: String) -> some View {
         HStack(spacing: 8) {

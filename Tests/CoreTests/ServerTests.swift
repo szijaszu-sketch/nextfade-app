@@ -40,6 +40,13 @@ final class ServerTests: XCTestCase {
         let br = try await api.create(pause.payload(on: day)); XCTAssertTrue(br.isBreak); try await api.delete(br.id)
         try await api.setClosed(day, true); book = try await load(); XCTAssertTrue(book.isClosed(day))
         try await api.setClosed(day, false); book = try await load(); XCTAssertFalse(book.isClosed(day))
+        // műszak: hozzáadódik, és törlés után minden a régi
+        let old = book.hours(day, "krisztian")
+        let set = try await api.saveShift("krisztian", ["date": day.key, "open": "07:00", "close": "21:30"]); XCTAssertEqual(set.days[day.key]?["krisztian"]?.own, ["07:00", "21:30"])
+        book = try await load(); XCTAssertEqual(book.hours(day, "krisztian"), 420..<1290)
+        XCTAssertGreaterThanOrEqual(book.longest(day, barber: "krisztian", start: 420, wanted: 60), 60)
+        _ = try await api.saveShift("krisztian", ["date": day.key, "reset": true]); book = try await load(); XCTAssertEqual(book.hours(day, "krisztian"), old)
+        let shown = try await api.shifts(day); XCTAssertEqual(shown.week["lilla"]?.count, 7)
         let rules = try await api.rules()
         if let r = rules.first { let set = try await api.setRule(r, minutes: r.stepped(true)); XCTAssertEqual(set.first { $0.id == r.id }?.minutes, r.stepped(true)); _ = try await api.setRule(r, minutes: r.minutes) }
         do { _ = try await api.setExtra("RV-nincs", minutes: 15); XCTFail() } catch let e as APIError { XCTAssertEqual(e.code, 404) }

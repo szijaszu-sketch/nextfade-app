@@ -69,6 +69,27 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
     }
     nonisolated(unsafe) private static var rule = 45
 
+    // Műszakok: a „Reservio" itt mindig 9–18, vasárnap zárva
+    private static let people = ["lilla", "krisztian"]
+    nonisolated(unsafe) private static var weekly: [String: [Int: [String]]] = [:]
+    nonisolated(unsafe) private static var only: [String: [String]] = [:]
+    private static func base(_ d: Day) -> Any { d.weekday == 0 && d != .today ? NSNull() : ["09:00", "18:00"] }
+    private static func own(_ d: Day, _ who: String) -> [String]? { only[d.key + who] ?? weekly[who]?[d.weekday] }
+    private static func schedule(_ from: String, _ to: String) -> [String: Any] {
+        var out: [String: Any] = [:], d = Day(from)
+        while d.key <= to {
+            var l: [String: Any] = [:]
+            for w in people {
+                guard let o = Shifts.range(own(d, w)) else { continue }
+                let b = Shifts.range(base(d) as? [String]) ?? o
+                l[w] = ["closed": false, "open": Clock.text(min(o.lowerBound, b.lowerBound)), "close": Clock.text(max(o.upperBound, b.upperBound))]
+            }
+            if !l.isEmpty { out[d.key] = l }
+            d = d.adding(1)
+        }
+        return out
+    }
+
     // MARK: URLProtocol
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for r: URLRequest) -> URLRequest { r }
@@ -103,11 +124,11 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
         case ("config", _):
             return (200, ["services": services.map { ["id": $0.id, "name": $0.name, "price": $0.price, "durations": ["lilla": $0.lilla, "krisztian": $0.krisztian], "skipBeard": $0.skip] as [String: Any] },
                           "barbers": [["id": "lilla", "name": "Lilla", "slotStep": 15], ["id": "krisztian", "name": "Krisztián", "slotStep": 15]],
-                          "beard": ["price": 500, "duration": 30], "openingHours": Array(repeating: [9, 18], count: 7), "reservioManaged": ["lilla", "krisztian"]] as [String: Any])
+                          "beard": ["price": 500, "duration": 30], "openingHours": Array(repeating: [9, 18], count: 7)] as [String: Any])
         case ("changes", _): return (200, ["changed": true, "now": version])
         case ("bookings", "GET"):
             let l = bookings.filter { let d = $0["date"] as! String; return d >= q("from") && d <= q("to") }
-            return (200, ["bookings": l, "blocked": ["dates": Array(closed), "slots": [String: Any]()] as [String: Any], "schedule": [String: Any](), "version": version] as [String: Any])
+            return (200, ["bookings": l, "blocked": ["dates": Array(closed), "slots": [String: Any]()] as [String: Any], "schedule": schedule(q("from"), q("to")), "version": version] as [String: Any])
         case ("bookings", "POST") where parts.count == 2: return (201, ["booking": add(body)])
         case ("bookings", "POST") where parts.last == "extra":
             let x = extra(String(parts[2].dropFirst(3)), body["minutes"] as? Int ?? 0)
@@ -121,6 +142,16 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
             bookings[i]["barberName"] = bookings[i]["barber"] as? String == "lilla" ? "Lilla" : "Krisztián"
             version += 1; return (200, ["booking": bookings[i]])
         case ("bookings", "DELETE"): bookings.removeAll { $0["id"] as? String == parts[2] }; version += 1; return (200, [String: Any]())
+        case ("shifts", _):
+            if method == "POST", let who = body["barber"] as? String {
+                let h = (body["open"] as? String).flatMap { o in (body["close"] as? String).map { [o, $0] } }
+                let day = (body["date"] as? String).map { Day($0) }
+                if let d = day, body["weekly"] as? Bool != true { only[d.key + who] = h } else if let i = day?.weekday ?? body["dow"] as? Int { weekly[who, default: [:]][i] = h }
+                version += 1
+            }
+            let d = Day((body["date"] as? String) ?? (q("from").isEmpty ? Day.today.key : q("from")))
+            return (200, ["week": Dictionary(uniqueKeysWithValues: people.map { w in (w, (0..<7).map { weekly[w]?[$0] as Any? ?? NSNull() }) }),
+                          "days": [d.key: Dictionary(uniqueKeysWithValues: people.map { w in (w, ["base": base(d), "own": own(d, w) as Any? ?? NSNull(), "only": only[d.key + w] != nil] as [String: Any]) })]] as [String: Any])
         case ("blocks", _):
             for d in (body["add"] as? [String: Any])?["dates"] as? [String] ?? [] { closed.insert(d) }
             for d in (body["remove"] as? [String: Any])?["dates"] as? [String] ?? [] { closed.remove(d) }

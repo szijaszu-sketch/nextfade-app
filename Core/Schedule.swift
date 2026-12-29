@@ -79,6 +79,12 @@ struct ScheduleBook: Sendable {
             $0 >= h.lowerBound && $0 + length <= h.upperBound && clash(d, barber: barber, start: $0, length: length, ignoring: id) == nil
         }
     }
+    /// A kívánt hossz, de legfeljebb a következő foglalásig.
+    func longest(_ d: Day, barber: String, start: Int, wanted: Int, ignoring id: String? = nil) -> Int {
+        var n = min(max(15, wanted), 1440 - start)
+        while n > 15, clash(d, barber: barber, start: start, length: n, ignoring: id) != nil { n -= 15 }
+        return n
+    }
     /// A nyilak lépése: a következő negyedóra, a foglalt részeket átugorva.
     func step(_ d: Day, barber: String, start: Int, length: Int, forward: Bool, ignoring id: String? = nil) -> Int? {
         let first = forward ? (start / 15 + 1) * 15 : (start + 14) / 15 * 15 - 15

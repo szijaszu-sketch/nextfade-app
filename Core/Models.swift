@@ -87,11 +87,9 @@ struct Config: Decodable, Sendable {
     var barbers: [Barber]
     var beard: Beard
     var openingHours: [[Double]?]
-    var reservioManaged: [String]?
 
     func service(_ id: String) -> Service? { services.first { $0.id == id } }
     func barber(_ id: String) -> Barber? { barbers.first { $0.id == id } }
-    func isManaged(_ id: String) -> Bool { reservioManaged?.contains(id) ?? false }
 
     func length(_ serviceId: String, barber: String, beard withBeard: Bool) -> Int {
         guard let s = service(serviceId) else { return 30 }

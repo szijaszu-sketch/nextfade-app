@@ -59,7 +59,13 @@ struct DayPage: View {
     @GestureState private var touching = false
 
     /// A felvétel alatt álló időpont húzása.
-    private struct Pull { var grip: CGFloat; var point: CGPoint }
+    private struct Pull {
+        var grip: CGFloat; var point: CGPoint
+        /// Az alsó fogónál megfogva a hosszát állítja: az induló hossz és az ujj induló helye.
+        var stretch: (length: Int, y: CGFloat)?
+    }
+    /// A fogó ennyivel lóg a felvétel alatt álló időpont alá.
+    private let tail: CGFloat = 24
 
     private struct Drag {
         var booking: Booking
@@ -110,10 +116,12 @@ struct DayPage: View {
         }
         .onChange(of: book?.isLoaded(day)) { _, ok in if ok == true { settle() } }
         .onChange(of: block?.start) { reveal() }
+        .onChange(of: block?.duration) { reveal() }
         .onChange(of: touching) { _, on in if !on { release() } }        // megszakított húzásnál nincs onEnded
         .task(id: drag == nil && pull == nil) { await autoScroll() }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifts)
         .sensoryFeedback(.selection, trigger: drag?.start)
+        .sensoryFeedback(.selection, trigger: block?.duration)
         .asking($question)
     }
 
@@ -209,14 +217,16 @@ struct DayPage: View {
         return placedLabel(p, height: h, hit: hit)
             .frame(width: w - 6, height: h, alignment: h > 40 ? .topLeading : .leading)
             .background(hit ? Theme.clash : Theme.fg, in: .rect(cornerRadius: 10))
-            .overlay(alignment: .bottom) { if h > 56 { Capsule().fill(.white.opacity(0.45)).frame(width: 30, height: 4).padding(.bottom, 6) } }
+            .overlay(alignment: .bottomTrailing) { grabber.offset(x: -12, y: 9) }
             .shadow(color: .black.opacity(pulled ? 0.38 : 0.22), radius: pulled ? 18 : 9, y: pulled ? 10 : 4)
             .scaleEffect(pulled ? 1.025 : 1)
             .animation(.snappy(duration: 0.18), value: s)
+            .animation(.snappy(duration: 0.18), value: p.duration)
             .animation(.snappy(duration: 0.18), value: p.barber)
             .animation(.spring(duration: 0.3, bounce: 0.3), value: pulled)
+            .padding(.bottom, tail)
             .contentShape(.rect)
-            .highPriorityGesture(pulling(s, w))
+            .highPriorityGesture(pulling(s, h, w))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("A választott időpont: \(Clock.text(s))–\(Clock.text(s + p.duration))")
         .accessibilityAdjustableAction { model.stepPlacing(forward: $0 == .increment) }
@@ -231,10 +241,18 @@ struct DayPage: View {
         .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.white)
         .padding(.horizontal, 10).padding(.vertical, h > 40 ? 6 : 0)
     }
-    private func pulling(_ s: Int, _ w: CGFloat) -> some Gesture {
+    private var grabber: some View {
+        Capsule().fill(Theme.fg).frame(width: 46, height: 18)
+            .overlay { VStack(spacing: 3) { Capsule().frame(width: 18, height: 1.5); Capsule().frame(width: 18, height: 1.5) }.foregroundStyle(.white) }
+            .overlay { Capsule().strokeBorder(.white, lineWidth: 2) }
+    }
+    private func pulling(_ s: Int, _ h: CGFloat, _ w: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
             .onChanged { g in
-                if pull == nil { pull = Pull(grip: g.startLocation.y - y(s), point: g.location) }
+                if pull == nil {
+                    let grip = g.startLocation.y - y(s), length = model.placing?.duration ?? 15
+                    pull = Pull(grip: grip, point: g.location, stretch: grip > h - min(20, h * 0.4) ? (length, g.startLocation.y) : nil)
+                }
                 pull?.point = g.location
                 follow(w)
             }
@@ -249,6 +267,7 @@ struct DayPage: View {
     }
     private func follow(_ w: CGFloat) {
         guard let u = pull, let p = model.placing else { return }
+        if let from = u.stretch { return model.resizePlacing(to: from.length + Int(((u.point.y - from.y) / quarter).rounded()) * 15, telling: false) }
         let m = frameRange.lowerBound + Int(((u.point.y - u.grip) / quarter).rounded()) * 15
         let to = min(max(m, frameRange.lowerBound), max(frameRange.lowerBound, frameRange.upperBound - p.duration))
         if to != p.start { model.placing?.start = to }
@@ -381,7 +400,8 @@ struct DayPage: View {
         guard var d = drag else { return }
         d.point = p
         if d.resizing {
-            d.length = max(15, Int(((p.y - y(d.start)) / quarter).rounded()) * 15)
+            let wanted = Int(((p.y - y(d.start)) / quarter).rounded()) * 15
+            d.length = book?.longest(day, barber: d.barber, start: d.start, wanted: wanted, ignoring: d.booking.id) ?? max(15, wanted)
         } else {
             if let i = columnIndex(p, w) { d.barber = model.shown[i] }
             let m = frameRange.lowerBound + Int(((p.y - d.grip) / quarter).rounded()) * 15

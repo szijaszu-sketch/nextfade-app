@@ -57,6 +57,34 @@ final class ScreenTests: XCTestCase {
         button("Foglalás mentése").tap(); see(text("Felvéve")); shot("09-felveve")
         XCTAssertFalse(chosen.exists)
     }
+    /// A hétsáv húzásra mindig egész hetet vált, és ugyanazon a hétköznapon marad.
+    func testWeekSwipe() {
+        launch(); see(card()); let strip = see(app.scrollViews["hetsav"])
+        let from = strip.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.5)), to = strip.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.5))
+        from.press(forDuration: 0.03, thenDragTo: to); see(text("Kedd, dec. 15.")); shot("22-kovetkezo-het")
+        from.press(forDuration: 0.03, thenDragTo: to); from.press(forDuration: 0.03, thenDragTo: to); see(text("Kedd, dec. 29."))
+        to.press(forDuration: 0.03, thenDragTo: from); see(text("Kedd, dec. 22."))
+        shown("label CONTAINS %@", "péntek, dec. 25.", in: app.buttons).tap(); see(text("Péntek, dec. 25."))
+    }
+    /// Az alsó fogó a hosszt állítja, a kezdés marad.
+    func testStretch() {
+        launch(); see(button("Új foglalás")).tap(); see(chosen)
+        for _ in 0..<3 { app.swipeLeft(); Thread.sleep(forTimeInterval: 0.5) }
+        let was = see(shown("label BEGINSWITH %@", "A választott időpont")).label, start = was.components(separatedBy: "–")[0]
+        button("Rövidebb").tap(); let short = see(shown("label BEGINSWITH %@", "A választott időpont")); XCTAssertNotEqual(was, short.label); XCTAssertTrue(short.label.hasPrefix(start))
+        let before = short.label, f = short.frame, o = app.coordinate(withNormalizedOffset: .zero)
+        let grip = o.withOffset(.init(dx: f.midX, dy: f.maxY - 20))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(.init(dx: 0, dy: 26)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let after = see(shown("label BEGINSWITH %@", "A választott időpont")).label
+        XCTAssertNotEqual(before, after); XCTAssertTrue(after.hasPrefix(start), after); shot("23-hosszabb")
+    }
+    func testShifts() {
+        launch(); see(card()); button("A nap beállításai").tap(); button("Krisztián műszakja").tap(); see(text("Foglalható lesz")); shot("24-muszak")
+        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Végzés")).firstMatch).tap(); see(button("20:00")).tap()
+        see(text("9:00–20:00")); button("Műszak mentése").tap(); see(text("Műszak mentve")); see(text("9–20")); shot("25-muszak-utan")
+        app.tabBars.buttons["Beállítás"].tap(); see(text("Heti műszakok")); app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lilla,")).firstMatch.tap()
+        see(text("Lilla heti műszakja")); app.switches.firstMatch.switches.firstMatch.tap(); see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kezdés")).firstMatch); shot("26-heti-muszak")
+    }
     func testTapPlacesAndBreak() {
         launch(); see(button("Új foglalás")).tap(); see(chosen)
         button("Szünet").tap(); see(button("Szünet mentése")); shot("10-szunet")

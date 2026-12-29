@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var sync: SyncStatus?
     @State private var syncing = false
     @State private var rules: [ExtraRule] = []
+    @State private var shifts: ShiftData?
     @State private var question: Question?
 
     var body: some View {
@@ -21,6 +22,19 @@ struct SettingsView: View {
                     .pickerStyle(.segmented).labelsHidden()
                 }
                 .listRowBackground(Theme.card)
+                if let week = shifts?.week {
+                    Section("Heti műszakok") {
+                        ForEach(model.barbers) { b in
+                            NavigationLink { WeekShifts(barber: b.id, data: Binding(get: { shifts! }, set: { shifts = $0 })) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(b.name)
+                                    Text(Shifts.summary(week[b.id] ?? [])).font(.text(14)).monospacedDigit().foregroundStyle(Theme.fg2)
+                                }
+                            }
+                        }
+                    }
+                    .listRowBackground(Theme.card)
+                }
                 Section {
                     Toggle("Szóljon új foglalásnál", isOn: Binding(get: { model.prefs.notify }, set: { setNotify($0) })).tint(Theme.ok)
                     if model.prefs.notify { Button("Próba küldése") { Task { await Watcher.post(title: "Next Fade", body: "Működik az értesítés.", id: "test") } } }
@@ -63,7 +77,7 @@ struct SettingsView: View {
             }
             .pageStyle(cards: true).foregroundStyle(Theme.fg)
             .navigationTitle("Beállítások")
-            .task { devices = (try? await model.api.devices()) ?? []; sync = try? await model.api.syncStatus(); rules = (try? await model.api.rules()) ?? [] }
+            .task { devices = (try? await model.api.devices()) ?? []; sync = try? await model.api.syncStatus(); rules = (try? await model.api.rules()) ?? []; shifts = (try? await model.api.shifts()) ?? shifts }
             .asking($question)
         }
     }

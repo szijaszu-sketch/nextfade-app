@@ -2,14 +2,14 @@ import SwiftUI
 
 /// Mi nyíljon meg a naptár fölött.
 enum CalendarSheet: Identifiable {
-    case booking(Booking), edit(Draft), month, day, hours(String)
+    case booking(Booking), edit(Draft), month, day, shift(String)
     var id: String {
         switch self {
         case .booking(let b): "b" + b.id
         case .edit(let d): "e" + d.clientRef
         case .month: "month"
         case .day: "day"
-        case .hours(let b): "h" + b
+        case .shift(let b): "s" + b
         }
     }
 }
@@ -50,7 +50,7 @@ struct CalendarView: View {
                 case .edit(let d): EditView(draft: d)
                 case .month: MonthView()
                 case .day: DayMenu(sheet: $sheet).toasting()
-                case .hours(let b): HoursView(day: model.day, barber: b).toasting()
+                case .shift(let b): ShiftEditor(day: model.day, barber: b).toasting()
                 }
             }
             .environment(model)
@@ -130,32 +130,58 @@ struct CalendarView: View {
     }
 }
 
-/// A hét napjai telítettséggel; oldalra húzva a szomszéd hét jön.
+/// A hét napjai telítettséggel. A sáv a rendszer saját lapozásával követi az ujjat,
+/// és mindig hétfőtől vasárnapig áll be; húzás közben a napok nem koppinthatók.
 struct WeekStrip: View {
     @Environment(AppModel.self) private var model
-    @State private var from: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var center = Day.today.monday
+    @State private var week: Day? = Day.today.monday
+    @State private var held = false
+    @Namespace private var mark
 
     var body: some View {
-        let monday = model.day.monday
-        HStack(spacing: 4) {
-            ForEach(0..<7, id: \.self) { i in cell(monday.adding(i)) }
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach((-60...60).map { center.adding($0 * 7) }, id: \.self) { monday in
+                    HStack(spacing: 4) { ForEach(0..<7, id: \.self) { i in cell(monday.adding(i), in: monday) } }
+                        .padding(.horizontal, 12)
+                        .containerRelativeFrame(.horizontal)
+                        .scrollTransition(.interactive, axis: .horizontal) { c, phase in
+                            c.opacity(phase.isIdentity ? 1 : 0.35).scaleEffect(phase.isIdentity ? 1 : 0.94)
+                        }
+                }
+            }
+            .scrollTargetLayout()
         }
-        .padding(.horizontal, 12)
-        .id(monday)
-        .transition(.asymmetric(insertion: .offset(x: from).combined(with: .opacity), removal: .opacity))
-        .animation(.smooth(duration: 0.32), value: monday)
-        .contentShape(.rect)
-        .simultaneousGesture(DragGesture(minimumDistance: 28).onEnded { g in
-            guard abs(g.translation.width) > 44, abs(g.translation.width) > abs(g.translation.height) else { return }
-            let n = g.translation.width < 0 ? 7 : -7
-            from = n > 0 ? 90 : -90
-            withAnimation(.smooth(duration: 0.32)) { model.day = model.day.adding(n) }
-        })
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $week)
+        .scrollIndicators(.hidden)
+        .frame(height: 66)
+        .onAppear { if week != model.day.monday { center = model.day.monday; week = center } }
+        .onScrollPhaseChange { _, phase in
+            held = phase == .interacting || phase == .tracking
+            if phase == .idle { take() }
+        }
+        .onChange(of: week) { if !held { take() } }             // elengedés után rögtön vált a nap is
+        .onChange(of: model.day) { _, d in
+            let m = d.monday
+            guard m != week else { return }
+            if abs(center.distance(to: m)) > 50 * 7 { center = m }
+            if calm { week = m } else { withAnimation(.spring(duration: 0.5, bounce: 0.2)) { week = m } }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hetsav")
+    }
+    /// A látott hét ugyanazon napjára vált.
+    private func take() {
+        guard let w = week, w != model.day.monday else { return }
+        model.day = w.adding((model.day.weekday + 6) % 7)
     }
 
-    private func cell(_ d: Day) -> some View {
+    private func cell(_ d: Day, in monday: Day) -> some View {
         let load = model.book?.load(d, barbers: model.shown) ?? nil
-        let on = d == model.day, today = d == .today
+        let on = d.weekday == model.day.weekday, today = d == .today
         return Button { model.day = d } label: {
             VStack(spacing: 3) {
                 Text(HU.daysShort[d.weekday]).font(.text(13)).foregroundStyle(on ? Theme.bg.opacity(0.75) : Theme.fg2)
@@ -165,11 +191,13 @@ struct WeekStrip: View {
                     .opacity(load == nil ? 0 : 1)
             }
             .frame(maxWidth: .infinity, minHeight: 62)
-            .background(on ? Theme.fg : .clear, in: .rect(cornerRadius: 14))
+            .background { if on { RoundedRectangle(cornerRadius: 14).fill(Theme.fg).matchedGeometryEffect(id: monday, in: mark) } }
             .opacity(load == nil && !on ? 0.5 : 1)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(d.long()).accessibilityAddTraits(on ? .isSelected : [])
+        .animation(.spring(duration: 0.36, bounce: 0.22), value: on)
+        .accessibilityLabel(d.long()).accessibilityAddTraits(d == model.day ? .isSelected : [])
     }
 }
 
@@ -179,6 +207,9 @@ struct DayPager: View {
     @Binding var sheet: CalendarSheet?
     @State private var center = Day.today
     @State private var current: Day? = Day.today
+    /// Hétváltáskor a nap abból az irányból úszik be, amerre a sáv ment.
+    @State private var slide = 0
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -192,12 +223,18 @@ struct DayPager: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $current)
         .scrollIndicators(.hidden)
+        .offset(x: CGFloat(slide) * 40).opacity(slide == 0 ? 1 : 0)
         .onAppear { if current != model.day { center = model.day; current = model.day } }
         .onChange(of: current) { _, d in if let d, d != model.day { model.day = d } }
         .onChange(of: model.day) { old, d in
             guard d != current else { return }
             if abs(center.distance(to: d)) > 180 { center = d }
-            if abs(old.distance(to: d)) == 1 { withAnimation(.smooth(duration: 0.34)) { current = d } } else { current = d }
+            if abs(old.distance(to: d)) == 1 { withAnimation(.smooth(duration: 0.34)) { current = d } } else {
+                current = d
+                guard !calm else { return }
+                slide = old < d ? 1 : -1
+                Task { @MainActor in withAnimation(.smooth(duration: 0.38)) { slide = 0 } }
+            }
         }
         .task(id: model.day) { try? await model.ensure(model.day) }
         .sensoryFeedback(.selection, trigger: model.day)

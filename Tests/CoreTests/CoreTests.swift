@@ -6,7 +6,7 @@ import XCTest
 #endif
 
 final class CoreTests: XCTestCase {
-    static let configJSON = #"{"services":[{"id":"haircut","name":"Hajvágás","price":5000,"durations":{"lilla":45,"krisztian":30},"skipBeard":false},{"id":"beard","name":"Szakáll","price":3000,"durations":{"lilla":30,"krisztian":30},"skipBeard":true}],"barbers":[{"id":"lilla","name":"Lilla","slotStep":15,"minGap":0},{"id":"krisztian","name":"Krisztián","slotStep":30,"minGap":0}],"beard":{"price":500,"duration":30},"openingHours":[null,[9,18],[9,18],[9,18],[9,18],[9,18],[9,13.5]],"reservioManaged":["lilla"]}"#
+    static let configJSON = #"{"services":[{"id":"haircut","name":"Hajvágás","price":5000,"durations":{"lilla":45,"krisztian":30},"skipBeard":false},{"id":"beard","name":"Szakáll","price":3000,"durations":{"lilla":30,"krisztian":30},"skipBeard":true}],"barbers":[{"id":"lilla","name":"Lilla","slotStep":15,"minGap":0},{"id":"krisztian","name":"Krisztián","slotStep":30,"minGap":0}],"beard":{"price":500,"duration":30},"openingHours":[null,[9,18],[9,18],[9,18],[9,18],[9,18],[9,13.5]],"x":1}"#
     // 2026-12-14 hétfő
     let mon = Day("2026-12-14"), past = Day("2026-12-01")
     var c: Config { try! API.decode(Data(Self.configJSON.utf8)) }
@@ -119,5 +119,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Expiry.text(d, today: Day("2026-12-30")), "Holnap, csütörtök, dec. 31., 14:05")
         XCTAssertTrue(Expiry.isNear(d, now: d.addingTimeInterval(-47 * 3600))); XCTAssertFalse(Expiry.isNear(d, now: d.addingTimeInterval(-49 * 3600)))
         let r = Expiry.remindAt(d); XCTAssertEqual(Day(date: r).key, "2026-12-30"); XCTAssertEqual(Clock.now(r), 18 * 60)
+    }
+
+    func testShifts() throws {
+        XCTAssertEqual(Shifts.total(base: 600..<1080, own: 480..<1200), [480..<1200])
+        XCTAssertEqual(Shifts.total(base: 600..<1080, own: 660..<720), [600..<1080], "nem szűkít")
+        XCTAssertEqual(Shifts.total(base: nil, own: 540..<840), [540..<840]); XCTAssertEqual(Shifts.total(base: 600..<840, own: nil), [600..<840])
+        XCTAssertEqual(Shifts.total(base: 600..<840, own: 960..<1200), [600..<840, 960..<1200])
+        XCTAssertEqual(Shifts.summary([nil, ["08:00", "19:00"], ["08:00", "19:00"], ["08:00", "19:00"], nil, nil, ["09:00", "14:00"]]), "H–Sze 8:00–19:00, Szo 9:00–14:00")
+        XCTAssertEqual(Shifts.summary(Array(repeating: nil, count: 7)), "Nincs beállítva, a Reservio szerint")
+        let d: ShiftData = try API.decode(Data(#"{"week":{"lilla":[null,["10:00","18:00"],null,null,null,null,null]},"days":{"2026-12-29":{"lilla":{"base":null,"own":["10:00","18:00"],"only":false}}}}"#.utf8))
+        XCTAssertEqual(d.days["2026-12-29"]?["lilla"]?.own, ["10:00", "18:00"]); XCTAssertNil(d.week["lilla"]?[0])
     }
 }
