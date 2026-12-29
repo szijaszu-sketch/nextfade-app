@@ -62,15 +62,18 @@ struct DayMenu: View {
                     if !guests.isEmpty { LabeledContent("Várható bevétel", value: Money.text(guests.reduce(0) { $0 + $1.price })) }
                     ForEach(model.barbers) { b in
                         let h = closed ? nil : model.book?.hours(d, b.id)
-                        LabeledContent(b.name) {
+                        HStack(spacing: 12) {
                             HStack(spacing: 12) {
-                                Text(h.map { "\(Clock.text($0.lowerBound))–\(Clock.text($0.upperBound))" } ?? "nem dolgozik")
-                                if d >= .today {
-                                    Button("Műszak") { sheet = .shift(b.id) }
-                                        .font(.text(15, bold: true)).foregroundStyle(Theme.fg).padding(.horizontal, 13).frame(height: 36)
-                                        .overlay(Capsule().stroke(Theme.line)).buttonStyle(.borderless)
-                                        .accessibilityLabel("\(b.name) műszakja")
+                                Text(b.name)
+                                Spacer(minLength: 0)
+                                Text(h.map { "\(Clock.text($0.lowerBound))–\(Clock.text($0.upperBound))" } ?? "nem dolgozik").foregroundStyle(Theme.fg2)
+                            }
+                            .accessibilityElement(children: .combine)
+                            if d >= .today {
+                                Button { sheet = .shift(b.id) } label: {
+                                    Text("Műszak").font(.text(15, bold: true)).padding(.horizontal, 13).frame(height: 36).overlay(Capsule().stroke(Theme.line)).contentShape(.capsule)
                                 }
+                                .foregroundStyle(Theme.fg).buttonStyle(.borderless).accessibilityLabel("\(b.name) műszakja")
                             }
                         }
                     }

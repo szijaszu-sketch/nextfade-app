@@ -80,8 +80,8 @@ final class ScreenTests: XCTestCase {
     }
     func testShifts() {
         launch(); see(card()); button("A nap beállításai").tap(); button("Krisztián műszakja").tap(); see(text("Foglalható lesz")); shot("24-muszak")
-        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Végzés")).firstMatch).tap(); see(button("20:00")).tap()
-        see(text("9:00–20:00")); button("Műszak mentése").tap(); see(text("Műszak mentve")); see(text("9–20")); shot("25-muszak-utan")
+        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Végzés")).firstMatch).tap(); see(button("19:00")).tap()
+        see(text("9:00–19:00")); button("Műszak mentése").tap(); see(text("Műszak mentve")); see(text("9–19")); shot("25-muszak-utan")
         app.tabBars.buttons["Beállítás"].tap(); see(text("Heti műszakok")); app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lilla,")).firstMatch.tap()
         see(text("Lilla heti műszakja")); app.switches.firstMatch.switches.firstMatch.tap(); see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kezdés")).firstMatch); shot("26-heti-muszak")
     }

@@ -45,7 +45,7 @@ struct ShiftEditor: View {
                     Section {
                         ShiftTimes(barber: barber, from: $from, to: $to)
                         Picker("Mikorra szól?", selection: $every) {
-                            Text("Csak ezen a napon").tag(false)
+                            Text("Csak aznap").tag(false)
                             Text("Minden \(HU.onDays[day.weekday])").tag(true)
                         }
                         .pickerStyle(.segmented).labelsHidden()
@@ -91,7 +91,7 @@ struct ShiftEditor: View {
         guard let c = chosen else { return "A végzés legyen később, mint a kezdés." }
         if model.book?.isClosed(day) == true { return "Ez a nap le van zárva. A műszak akkor számít, ha megnyitod." }
         if let b = Shifts.range(info.base), b.lowerBound <= c.lowerBound, b.upperBound >= c.upperBound {
-            return "A Reservióban ennél több idő van nyitva, és az is foglalható marad. Szűkíteni ott tudod."
+            return b == c ? "Ez az idő a Reservióban is nyitva van, a műszak nem változtat rajta." : "A Reservióban ennél több idő van nyitva, és az is foglalható marad. Szűkíteni ott tudod."
         }
         return "A Reservio ideje és a műszak együtt foglalható."
     }
